@@ -1,0 +1,13 @@
+node_modules/
+.tools/
+.expo/
+.bundle-check/
+ios/
+android/
+.env
+.env.local
+*.keystore
+*.p12
+*.mobileprovision
+.native-config-check.json
+supabase/.temp/

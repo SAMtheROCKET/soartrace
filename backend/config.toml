@@ -1,0 +1,8 @@
+# Functions validate the bearer token with auth.getUser, or a webhook-specific secret.
+# Disabling the gateway check also supports Supabase publishable keys with new JWT signing keys.
+[functions.refresh-entitlement]
+verify_jwt = false
+[functions.revenuecat-webhook]
+verify_jwt = false
+[functions.delete-account]
+verify_jwt = false

@@ -1,0 +1,122 @@
+# Build, configure and install
+
+## 1. Prepare the project
+
+Use Node 22/24 LTS as supported by Expo SDK 58; this delivery was tested with Node 24. Install Git for the build tools. From this folder:
+
+```sh
+npm ci
+```
+
+Copy `.env.example` to `.env` (PowerShell: `Copy-Item .env.example .env`; macOS/Linux: `cp .env.example .env`). Choose identifiers you control, for example `com.yourname.soartrace`. Register matching identifiers in your developer consoles. Do not ship the `com.example.soartrace` fallback.
+
+All `EXPO_PUBLIC_*` values become part of the app bundle. Supabase's publishable key and RevenueCat's platform SDK keys are intended to be public. A Supabase service-role key, RevenueCat secret API key, webhook secret, SMTP credential or Apple signing secret must never appear in them.
+
+## 2. Build a guest-only app first
+
+An Expo account is needed for EAS cloud builds. Apple developer signing is needed for an iPhone installation. Android APK testing does not require publishing to Google Play.
+
+```sh
+npx eas-cli@latest login
+npx eas-cli@latest init
+```
+
+This project uses dynamic `app.config.ts`. If `eas init` asks you to insert a project ID manually, put its UUID in `EXPO_PUBLIC_EAS_PROJECT_ID`. Set your public app configuration in the corresponding EAS environment as well: `.env` is deliberately excluded from uploads. In the Expo dashboard, configure `APP_IOS_BUNDLE_ID`, `APP_ANDROID_PACKAGE` and `EXPO_PUBLIC_EAS_PROJECT_ID` for `preview`. Leave backend/billing keys blank for the guest-only build. Use the same identifiers locally and in EAS.
+
+For your iPhone:
+
+```sh
+npx eas-cli@latest device:create
+npx eas-cli@latest build --platform ios --profile preview
+```
+
+Follow EAS's Apple signing and device registration steps in your own account. The resulting internal iOS build is signed for registered devices. Install it from EAS's build link on that iPhone. Register new devices and rebuild when needed.
+
+For an Android phone or emulator:
+
+```sh
+npx eas-cli@latest build --platform android --profile preview
+```
+
+Download the resulting APK and install it on a test device or drag it into a running Android Studio emulator. The emulator can replay the supplied synthetic flight without a GPS route injection. Real GPS altitude/accuracy and background behavior require real hardware.
+
+For live code changes, make the `development` profile build, install it and run `npm start`. For a self-contained offline app, use `preview` or `production`, not a development build that expects Metro.
+
+No iOS simulator runs natively on Windows/Linux. A Mac can use the `simulator` profile. EAS cloud builds let a Windows/Linux developer obtain a signed app for a real iPhone without running local Xcode.
+
+## 3. Configure your Supabase project
+
+Create a project you own, choose an appropriate region and configure its email delivery. This gives you access to account registrations and private flight records through your own dashboard; do not expose that dashboard or its admin credentials in the app.
+
+1. Run `backend/migrations/001_soartrace.sql` once in the SQL editor of a fresh project. For an existing project, review a migration instead of blindly recreating tables.
+2. Enable email authentication. Configure the email sign-in template to show `{{ .Token }}` as a code, rather than only `{{ .ConfirmationURL }}`. The native app uses `verifyOtp` with type `email`; no email-link browser handoff is required.
+3. Set up production SMTP, email abuse/rate controls and your sender domain before a public launch. Default hosted email limits are for evaluation, not an operational email service.
+4. Put the project URL and **publishable** key in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` locally and in the selected EAS environment.
+5. The app's optional display name is stored as user metadata. Do not add address, date of birth, license number or other mandatory fields without a specific product need.
+
+Deploy the Edge Functions with Supabase CLI. These commands are examples to run from this project after installing/authenticating the CLI:
+
+```sh
+npx supabase init
+npx supabase link --project-ref YOUR_PROJECT_REF
+```
+
+Copy the three directories and `_shared` from `backend/functions/` into `supabase/functions/`. Merge the function sections from `backend/config.toml` into the generated `supabase/config.toml`. Then:
+
+```sh
+npx supabase functions deploy revenuecat-webhook --no-verify-jwt
+npx supabase functions deploy refresh-entitlement --no-verify-jwt
+npx supabase functions deploy delete-account --no-verify-jwt
+```
+
+The gateway JWT check is disabled deliberately. The two user endpoints validate the supplied access token with `auth.getUser()` inside the function; the webhook validates its own secret. Do not remove those checks. Never deploy a user endpoint that trusts a user ID supplied in a request body.
+
+Supabase supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the Edge runtime. Add the RevenueCat secrets through Supabase's secrets interface, not the mobile `.env`. `delete-account` works without RevenueCat configured for early account tests; configure its secret before enabling purchases.
+
+Change quotas by updating the singleton row in `public.plan_limits` using an administrator connection. The defaults are three free slots and 1,000 Pro slots. Update the initial UI fallback values in `src/core/policy.ts` and related copy if you change your offering; the server remains authoritative. Keep the Pro limit at 1,000 or below until cloud-list pagination is implemented.
+
+## 4. Configure subscriptions
+
+Use separate staging and production projects when possible.
+
+1. Create your app in App Store Connect / Google Play Console with the exact bundle/package identifiers.
+2. Create auto-renewable subscription products, such as `soartrace_pro_monthly` and `soartrace_pro_yearly`. Choose pricing, regions, tax and commercial settings in your store accounts. No live price is hard-coded in this project.
+3. Create a RevenueCat project. Connect the store applications and import the products. Add both products to the entitlement named **`pro`**, and to the default/current offering.
+4. Use the platform's public SDK key in `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`. Signing in to Soartrace sets the RevenueCat App User ID to the authenticated Supabase UUID. No guest purchasing is exposed.
+5. Decide RevenueCat's restore/transfer policy for account changes. Test restoring to the original account and reject unintended transfer of another user's subscription. Configure store notification forwarding as RevenueCat instructs.
+6. Add a **v1-compatible secret API key** as `REVENUECAT_SECRET_KEY` to the Supabase functions. The code retrieves the current subscriber state, including expiry and grace period. It does not trust a mobile “is Pro” flag.
+7. Set a long random `REVENUECAT_WEBHOOK_AUTH` secret in Supabase. In RevenueCat's webhook configuration, put that exact value in the Authorization header and point to `https://YOUR_PROJECT_REF.supabase.co/functions/v1/revenuecat-webhook`. Subscribe to all relevant events, including transfers.
+8. In a staging backend only, set `ALLOW_SANDBOX_PURCHASES=true` for TestFlight/Play test purchases. Production should reject sandbox purchases by leaving it unset or false. Do not connect a public production app to a staging entitlement database.
+9. Supply public HTTPS privacy/terms URLs before testing the paywall. `billingReady` stays false without them and without the relevant platform key.
+10. Test buy, renewal, restore, refund, cancellation, expiry, grace period, account switching and account deletion. A cancellation normally leaves access until its effective expiry. Existing flights remain readable either way.
+
+The webhook authenticates its caller and reads the provider's latest state instead of applying event deltas. A late webhook for a deleted Supabase user is ignored. Provider failures return a retryable failure. There is no billing reconciliation cron yet; configure webhook failure monitoring and reconciliation before scale. The refresh endpoint runs after purchase/restore, with a short request throttle.
+
+Store purchases are real-money operations in production. Use test accounts/test tracks while validating. The source package itself does not charge anyone.
+
+## 5. Policies, release and ownership
+
+Set `EXPO_PUBLIC_PRIVACY_URL`, `EXPO_PUBLIC_TERMS_URL` and `EXPO_PUBLIC_SUPPORT_EMAIL` to your own published resources. Provide the external account-deletion web resource Google Play requires. The in-app path is Account → Delete account and data. Deleting an account does not cancel its store subscription; the app offers a manage-subscription action before deletion.
+
+Set the production EAS environment, then:
+
+```sh
+npx eas-cli@latest build --platform ios --profile production
+npx eas-cli@latest build --platform android --profile production
+```
+
+The production build hook rejects missing configuration and example app identifiers. It checks configuration presence, not whether your services, legal documents or store products are correctly set up.
+
+After reviewing the actual build and completing device tests, use EAS Submit / App Store Connect for TestFlight and the App Store, and a Play internal test track before production. Store review and developer eligibility requirements still apply. This project has not been submitted.
+
+Choose whether your individual business or club owns each developer account, backend project, domain and store listing before launch. A store account identity and a patent inventorship/ownership determination are separate matters.
+
+## Official references checked 2026-10-31
+
+- Expo native builds: https://docs.expo.dev/build/setup/
+- Expo location behavior and background limitations: https://docs.expo.dev/versions/latest/sdk/location/
+- Supabase native auth: https://supabase.com/docs/guides/auth/quickstarts/react-native
+- Supabase per-user row security: https://supabase.com/docs/guides/database/postgres/row-level-security
+- RevenueCat React Native: https://www.revenuecat.com/docs/getting-started/installation/reactnative
+- RevenueCat current customer model: https://www.revenuecat.com/docs/api-v1/customer-info-model
+- RevenueCat webhooks: https://www.revenuecat.com/docs/integrations/webhooks
