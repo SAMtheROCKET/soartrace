@@ -7,6 +7,7 @@ android/
 .env
 .env.local
 .env.eas-simulator
+private-api-key-google-maps
 *.keystore
 *.p12
 *.mobileprovision
