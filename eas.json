@@ -10,11 +10,10 @@
       "environment": "development"
     },
     "simulator": {
-      "developmentClient": true,
+      "extends": "preview",
       "ios": {
         "simulator": true
-      },
-      "environment": "development"
+      }
     },
     "preview": {
       "distribution": "internal",
