@@ -176,10 +176,20 @@ export default function Replay3D({
             stroke="#517784"
             strokeDasharray="3 4"
           />
-          <SvgText x={up.x + 5} y={up.y} fill="#94B1BC" fontSize={10}>
+          <SvgText
+            x={Math.max(8, Math.min(width - 55, up.x + 5))}
+            y={Math.max(45, Math.min(height - 35, up.y))}
+            fill="#94B1BC"
+            fontSize={10}
+          >
             {Math.round(scene.extent * 0.25)} m
           </SvgText>
-          <SvgText x={north.x} y={north.y - 8} fill="#A3C6CE" fontSize={12}>
+          <SvgText
+            x={Math.max(8, Math.min(width - 18, north.x))}
+            y={Math.max(45, north.y - 8)}
+            fill="#A3C6CE"
+            fontSize={12}
+          >
             N
           </SvgText>
           <Path
@@ -218,7 +228,9 @@ export default function Replay3D({
         </Text>
       </View>
       <View style={s.bottom}>
-        <Text style={s.hint}>Reference grid · 1:1 vertical scale</Text>
+        <Text numberOfLines={2} style={[s.hint, { flex: 1, paddingRight: 8 }]}>
+          Reference grid · 1:1 vertical scale
+        </Text>
         <View style={{ flexDirection: "row", gap: 6 }}>
           <Pressable
             accessibilityLabel="Zoom out"

@@ -18,6 +18,7 @@ import Slider from "@react-native-community/slider";
 import type { User } from "@supabase/supabase-js";
 import type { PurchasesPackage } from "react-native-purchases";
 import Replay3D from "./src/components/Replay3D";
+import TerrainMap, { type TileView } from "./src/components/TerrainMap";
 import { demoFlight } from "./src/core/demo";
 import { sampleAt, stats, timeLabel } from "./src/core/flight";
 import { activePro, DEFAULT_FREE_LIMIT } from "./src/core/policy";
@@ -142,6 +143,7 @@ function Soartrace() {
   const [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [speed, setSpeed] = useState(8);
+  const [tileView, setTileView] = useState<TileView | "track">("terrain");
   const [notice, setNotice] = useState("");
   const uid = user?.id ?? null;
   const currentUid = useRef(uid);
@@ -546,7 +548,54 @@ function Soartrace() {
                     : "DRAFT"}
               </Tag>
             </View>
-            <Replay3D fixes={flight.fixes} cursor={at.fix} gap={at.gap} />
+            <View style={s.layerHeader}>
+              <Text style={s.eyebrow}>CHOOSE YOUR VIEW</Text>
+              <Text style={s.caption}>Drag the map to explore the route</Text>
+            </View>
+            <View style={s.layerChoices}>
+              {(
+                [
+                  ["terrain", "3D terrain"],
+                  ["streets", "Street map"],
+                  ["track", "3D track"],
+                ] as const
+              ).map(([value, label]) => (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: tileView === value }}
+                  onPress={() => setTileView(value)}
+                  style={[
+                    s.layerChoice,
+                    tileView === value && s.layerChoiceSelected,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      s.layerChoiceText,
+                      tileView === value && s.layerChoiceTextSelected,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {tileView === "track" ? (
+              <Replay3D fixes={flight.fixes} cursor={at.fix} gap={at.gap} />
+            ) : (
+              <TerrainMap
+                fixes={flight.fixes}
+                cursor={at.fix}
+                gap={at.gap}
+                view={tileView}
+              />
+            )}
+            <Text style={s.mapNote}>
+              {tileView === "track"
+                ? "Flight altitude above a reference grid. Available offline."
+                : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
+            </Text>
             <View style={s.metrics}>
               <Metric
                 label="ELAPSED"
@@ -1239,6 +1288,33 @@ const s = StyleSheet.create({
     lineHeight: 35,
   },
   row: { flexDirection: "row", gap: 10, alignItems: "center" },
+  layerHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  layerChoices: { flexDirection: "row", gap: 7 },
+  layerChoice: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: "#15333F",
+    borderWidth: 1,
+    borderColor: theme.line,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 5,
+  },
+  layerChoiceSelected: { backgroundColor: "#234C4C", borderColor: theme.green },
+  layerChoiceText: {
+    color: theme.muted,
+    fontSize: 11,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  layerChoiceTextSelected: { color: theme.green },
+  mapNote: { color: theme.muted, fontSize: 11, lineHeight: 16, marginTop: -6 },
   tag: {
     color: theme.green,
     backgroundColor: "#173C43",
