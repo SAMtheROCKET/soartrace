@@ -81,7 +81,6 @@ const terrain=${view === "terrain"};
 function send(type){if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(type)}
 function fail(){document.getElementById('error').style.display='flex';send('error')}
 try {
-  if(!maplibregl.supported()){fail()} else {
     const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/${style}',center:route.center,zoom:12,pitch:terrain?62:0,bearing:terrain?-28:0,attributionControl:true,antialias:true});
     window.updateCursor=function(position){
       const source=map.getSource('cursor');
@@ -108,7 +107,6 @@ try {
       window.__mapReady=true;send('ready');
     });
     map.on('error',function(e){if(!map.loaded()&&!map.getSource('route')){console.error(e.error)}});
-  }
 } catch(e){fail()}
 </script></body></html>`;
 }

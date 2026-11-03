@@ -19,6 +19,7 @@ import type { User } from "@supabase/supabase-js";
 import type { PurchasesPackage } from "react-native-purchases";
 import Replay3D from "./src/components/Replay3D";
 import TerrainMap, { type TileView } from "./src/components/TerrainMap";
+import GoogleMap, { type GoogleView } from "./src/components/GoogleMap";
 import { demoFlight } from "./src/core/demo";
 import { sampleAt, stats, timeLabel } from "./src/core/flight";
 import { activePro, DEFAULT_FREE_LIMIT } from "./src/core/policy";
@@ -143,7 +144,9 @@ function Soartrace() {
   const [playing, setPlaying] = useState(false),
     [position, setPosition] = useState(0),
     [speed, setSpeed] = useState(8);
-  const [tileView, setTileView] = useState<TileView | "track">("terrain");
+  const [tileView, setTileView] = useState<TileView | GoogleView | "track">(
+    "terrain",
+  );
   const [notice, setNotice] = useState("");
   const uid = user?.id ?? null;
   const currentUid = useRef(uid);
@@ -555,8 +558,10 @@ function Soartrace() {
             <View style={s.layerChoices}>
               {(
                 [
-                  ["terrain", "3D terrain"],
+                  ["terrain", "Free terrain"],
                   ["streets", "Street map"],
+                  ["satellite", "Satellite"],
+                  ["google3d", "Google 3D"],
                   ["track", "3D track"],
                 ] as const
               ).map(([value, label]) => (
@@ -583,8 +588,15 @@ function Soartrace() {
             </View>
             {tileView === "track" ? (
               <Replay3D fixes={flight.fixes} cursor={at.fix} gap={at.gap} />
-            ) : (
+            ) : tileView === "terrain" || tileView === "streets" ? (
               <TerrainMap
+                fixes={flight.fixes}
+                cursor={at.fix}
+                gap={at.gap}
+                view={tileView}
+              />
+            ) : (
+              <GoogleMap
                 fixes={flight.fixes}
                 cursor={at.fix}
                 gap={at.gap}
@@ -594,7 +606,9 @@ function Soartrace() {
             <Text style={s.mapNote}>
               {tileView === "track"
                 ? "Flight altitude above a reference grid. Available offline."
-                : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
+                : tileView === "satellite" || tileView === "google3d"
+                  ? "Google 3D imagery shows the flight path at device-reported altitude. Coverage varies by location."
+                  : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
             </Text>
             <View style={s.metrics}>
               <Metric
@@ -1294,9 +1308,9 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  layerChoices: { flexDirection: "row", gap: 7 },
+  layerChoices: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   layerChoice: {
-    flex: 1,
+    width: "31.8%",
     minHeight: 38,
     borderRadius: 10,
     backgroundColor: "#15333F",

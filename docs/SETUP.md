@@ -44,6 +44,12 @@ For live code changes, make the `development` profile build, install it and run 
 
 No iOS simulator runs natively on Windows/Linux. A Mac can use the `simulator` profile. EAS cloud builds let a Windows/Linux developer obtain a signed app for a real iPhone without running local Xcode.
 
+### Map preview choices
+
+The Flight screen includes free 3D terrain, a street map, and the original offline 3D track. The online views use OpenFreeMap map tiles and Mapterhorn elevation tiles, with their attribution displayed on the map. They need internet access; the app does not prefetch or offer offline tile downloads.
+
+Satellite and Google 3D are also selectable. For a local prototype, open [Google's Maps Demo Key page](https://developers.google.com/maps/documentation/javascript/demo-key) with a personal Google account, create a no-cost demo key, then paste it into the app when either Google view asks for it. The key stays on that device. Demo keys have daily limits and are for prototyping, not a public release. A production build needs a billed Google Maps project, an app-owned Maps JavaScript API key, and a key restriction plan for the WebView's page origin. If you supply that public key through `EXPO_PUBLIC_GOOGLE_MAPS_KEY` in EAS, it is embedded in the app bundle. Review [Google's WebView key guidance](https://developers.google.com/maps/api-security-best-practices) before release.
+
 ## 3. Configure your Supabase project
 
 Create a project you own, choose an appropriate region and configure its email delivery. This gives you access to account registrations and private flight records through your own dashboard; do not expose that dashboard or its admin credentials in the app.
