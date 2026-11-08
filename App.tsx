@@ -606,9 +606,11 @@ function Soartrace() {
             <Text style={s.mapNote}>
               {tileView === "track"
                 ? "Flight altitude above a reference grid. Available offline."
-                : tileView === "satellite" || tileView === "google3d"
-                  ? "Google 3D imagery shows the flight path at device-reported altitude. Coverage varies by location."
-                  : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
+                : tileView === "satellite"
+                  ? "Google satellite imagery shows the ground route. Coverage varies by location."
+                  : tileView === "google3d"
+                    ? "Google 3D imagery shows the flight path at device-reported altitude. Coverage varies by location."
+                    : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
             </Text>
             <View style={s.metrics}>
               <Metric
