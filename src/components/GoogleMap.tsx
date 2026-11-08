@@ -79,7 +79,7 @@ setTimeout(function(){if(!window.__mapReady)fail()},30000);
 async function init(){
   try {
     const {Map3DElement,Polyline3DElement,Marker3DElement}=await google.maps.importLibrary('maps3d');
-    const map=new Map3DElement({center:route.center,range:route.range,tilt:${view === "google3d" ? 72 : 55},heading:-28,mode:'${mode}'});
+    const map=new Map3DElement({center:route.center,range:route.range,tilt:${view === "google3d" ? 72 : 0},heading:${view === "google3d" ? -28 : 0},mode:'${mode}'});
     document.getElementById('map').append(map);
     for(const line of route.lines){map.append(new Polyline3DElement({path:line,altitudeMode:'ABSOLUTE',strokeColor:'#32efc3',outerColor:'#073c3c',strokeWidth:5,outerWidth:0.5}));}
     const marker=new Marker3DElement({position:route.lines[0]?.[0]||route.center});

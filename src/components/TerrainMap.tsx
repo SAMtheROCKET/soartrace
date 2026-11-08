@@ -70,25 +70,27 @@ function htmlFor(fixes: Fix[], view: TileView) {
   const route = routeData(fixes);
   const style = view === "terrain" ? "liberty" : "bright";
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<link href="https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.css" rel="stylesheet" />
 <style>html,body,#map{margin:0;width:100%;height:100%;overflow:hidden;background:#dbe4e2;font-family:system-ui,sans-serif}#error{display:none;position:absolute;inset:0;background:#102b35;color:#f1f6f4;padding:26px;align-items:center;justify-content:center;text-align:center;font-size:14px;line-height:1.5}.maplibregl-ctrl-attrib{font-size:9px!important}</style>
 </head><body><div id="map"></div><div id="error">Map tiles could not load. Check the internet connection or choose 3D Track.</div>
-<script>setTimeout(function(){if(!window.__mapReady){document.getElementById('error').style.display='flex';if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage('error')}},30000)</script>
-<script type="module">
-import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
+<script>setTimeout(function(){if(!window.__mapReady){document.getElementById('error').style.display='flex';if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage('error:timeout')}},30000)</script>
+<script src="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.js" onerror="if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage('error:script')"></script>
+<script>
 const route=${JSON.stringify(route)};
 const terrain=${view === "terrain"};
 function send(type){if(window.ReactNativeWebView)window.ReactNativeWebView.postMessage(type)}
-function fail(){document.getElementById('error').style.display='flex';send('error')}
+function fail(reason){document.getElementById('error').style.display='flex';send('error:'+reason)}
 try {
-    const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/${style}',center:route.center,zoom:12,pitch:terrain?62:0,bearing:terrain?-28:0,attributionControl:true,antialias:true});
+    if(!window.maplibregl)throw Error('renderer unavailable');
+    const map=new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/${style}',center:route.center,zoom:12,pitch:terrain?60:0,bearing:terrain?-28:0,attributionControl:{compact:true},antialias:true});
     window.updateCursor=function(position){
       const source=map.getSource('cursor');
       if(source)source.setData({type:'FeatureCollection',features:position&&Number.isFinite(position[0])&&Number.isFinite(position[1])?[{type:'Feature',geometry:{type:'Point',coordinates:position},properties:{}}]:[]});
     };
     map.on('load',function(){
+      try {
       if(terrain){
-        map.addSource('terrain',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json',attribution:'Terrain © Mapterhorn'});
+        map.addSource('terrain',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
         map.setTerrain({source:'terrain',exaggeration:1});
         map.addSource('hillshade',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
         const labels=map.getStyle().layers.find(layer=>layer.type==='symbol');
@@ -102,12 +104,13 @@ try {
       map.addLayer({id:'cursor-dot',type:'circle',source:'cursor',paint:{'circle-radius':6,'circle-color':'#e8fff7','circle-stroke-color':'#083b3d','circle-stroke-width':2}});
       if(route.bounds){
         const b=route.bounds;
-        if(Math.abs(b[1][0]-b[0][0])+Math.abs(b[1][1]-b[0][1])>0.0001)map.fitBounds(b,{padding:45,duration:0,maxZoom:15});
+        if(Math.abs(b[1][0]-b[0][0])+Math.abs(b[1][1]-b[0][1])>0.0001)map.fitBounds(b,{padding:45,duration:0,maxZoom:15,pitch:terrain?60:0,bearing:terrain?-28:0});
       }
       window.__mapReady=true;send('ready');
+      } catch(e){fail('layers '+String(e))}
     });
-    map.on('error',function(e){if(!map.loaded()&&!map.getSource('route')){console.error(e.error)}});
-} catch(e){fail()}
+    map.on('error',function(e){if(!window.__mapReady)send('diagnostic:'+String(e.error))});
+} catch(e){fail('init '+String(e))}
 </script></body></html>`;
 }
 
@@ -124,6 +127,7 @@ export default function TerrainMap({
 }) {
   const web = useRef<WebView>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [errorDetail, setErrorDetail] = useState("");
   const html = useMemo(() => htmlFor(fixes, view), [fixes, view]);
   useEffect(() => setState("loading"), [html]);
   useEffect(() => {
@@ -136,7 +140,16 @@ export default function TerrainMap({
   }, [cursor, gap, state]);
   function onMessage(event: WebViewMessageEvent) {
     if (event.nativeEvent.data === "ready") setState("ready");
-    if (event.nativeEvent.data === "error") setState("error");
+    if (event.nativeEvent.data.startsWith("error:")) {
+      setErrorDetail((previous) =>
+        event.nativeEvent.data === "error:timeout" && previous
+          ? previous
+          : event.nativeEvent.data.slice(6),
+      );
+      setState("error");
+    }
+    if (event.nativeEvent.data.startsWith("diagnostic:"))
+      setErrorDetail(event.nativeEvent.data.slice(11));
   }
   return (
     <View style={styles.frame}>
@@ -160,8 +173,12 @@ export default function TerrainMap({
           <Text style={styles.loadingText}>
             Map unavailable. Check your connection or choose 3D Track.
           </Text>
+          {!!errorDetail && (
+            <Text style={styles.loadingText}>{errorDetail}</Text>
+          )}
           <Pressable
             onPress={() => {
+              setErrorDetail("");
               setState("loading");
               web.current?.reload();
             }}
