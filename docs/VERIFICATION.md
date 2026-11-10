@@ -30,7 +30,7 @@ npm test
 npm run bundle:check
 EXPO_OFFLINE=1 CI=1 npx expo install --check
 npx expo config --type introspect --json
-npx --yes deno check backend/functions/revenuecat-webhook/index.ts backend/functions/refresh-entitlement/index.ts backend/functions/delete-account/index.ts
+npx --yes deno check supabase/functions/revenuecat-webhook/index.ts supabase/functions/refresh-entitlement/index.ts supabase/functions/delete-account/index.ts
 ```
 
 An early interpolation assertion was corrected to use a floating-point tolerance. The runtime track behavior was unchanged. Expo's recommended TypeScript version was adopted and explicit Node test types added. The final type check passed after these changes.

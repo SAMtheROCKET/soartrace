@@ -54,26 +54,22 @@ Satellite and Google 3D are also selectable. For a local prototype, open [Google
 
 Create a project you own, choose an appropriate region and configure its email delivery. This gives you access to account registrations and private flight records through your own dashboard; do not expose that dashboard or its admin credentials in the app.
 
-1. Run `backend/migrations/001_soartrace.sql` once in the SQL editor of a fresh project. For an existing project, review a migration instead of blindly recreating tables.
+1. Use a fresh project for the first test. The database migration and Edge Functions are already in the Supabase CLI layout under `supabase/`. Review the migration before applying it to an existing project.
 2. Enable email authentication. Configure the email sign-in template to show `{{ .Token }}` as a code, rather than only `{{ .ConfirmationURL }}`. The native app uses `verifyOtp` with type `email`; no email-link browser handoff is required.
 3. Set up production SMTP, email abuse/rate controls and your sender domain before a public launch. Default hosted email limits are for evaluation, not an operational email service.
 4. Put the project URL and **publishable** key in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` locally and in the selected EAS environment.
 5. The app's optional display name is stored as user metadata. Do not add address, date of birth, license number or other mandatory fields without a specific product need.
 
-Deploy the Edge Functions with Supabase CLI. These commands are examples to run from this project after installing/authenticating the CLI:
+Install dependencies with `npm ci`, then use the included Supabase CLI from this project folder. The project reference is the ID in the dashboard URL. Check the target project printed by `db push` before confirming its changes:
 
 ```sh
-npx supabase init
+npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase db push --remote
+npx supabase functions deploy
 ```
 
-Copy the three directories and `_shared` from `backend/functions/` into `supabase/functions/`. Merge the function sections from `backend/config.toml` into the generated `supabase/config.toml`. Then:
-
-```sh
-npx supabase functions deploy revenuecat-webhook --no-verify-jwt
-npx supabase functions deploy refresh-entitlement --no-verify-jwt
-npx supabase functions deploy delete-account --no-verify-jwt
-```
+`supabase/config.toml` sets `verify_jwt = false` for each function. Supabase's default hosted email service is suitable only for limited testing and may send only to project team addresses; configure your own SMTP before opening registration to others. If Windows Application Control blocks the CLI executable, use an approved development machine or deployment environment rather than changing security settings. Keep the migration history consistent: editing schema directly in the dashboard SQL editor bypasses the CLI's migration tracking.
 
 The gateway JWT check is disabled deliberately. The two user endpoints validate the supplied access token with `auth.getUser()` inside the function; the webhook validates its own secret. Do not remove those checks. Never deploy a user endpoint that trusts a user ID supplied in a request body.
 
@@ -117,12 +113,14 @@ After reviewing the actual build and completing device tests, use EAS Submit / A
 
 Choose whether your individual business or club owns each developer account, backend project, domain and store listing before launch. A store account identity and a patent inventorship/ownership determination are separate matters.
 
-## Official references checked 2026-10-31
+## Official references checked 2026-11-10
 
 - Expo native builds: https://docs.expo.dev/build/setup/
 - Expo location behavior and background limitations: https://docs.expo.dev/versions/latest/sdk/location/
 - Supabase native auth: https://supabase.com/docs/guides/auth/quickstarts/react-native
 - Supabase per-user row security: https://supabase.com/docs/guides/database/postgres/row-level-security
+- Supabase CLI project layout and migration deployment: https://supabase.com/docs/guides/local-development/cli-workflows and https://supabase.com/docs/guides/deployment/database-migrations
+- Supabase function deployment: https://supabase.com/docs/guides/functions/deploy
 - RevenueCat React Native: https://www.revenuecat.com/docs/getting-started/installation/reactnative
 - RevenueCat current customer model: https://www.revenuecat.com/docs/api-v1/customer-info-model
 - RevenueCat webhooks: https://www.revenuecat.com/docs/integrations/webhooks

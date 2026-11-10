@@ -18,7 +18,10 @@ test("actual PostgreSQL migration enforces identity, quota, RLS, expiry and dele
       GRANT EXECUTE ON FUNCTION auth.uid() TO anon,authenticated,service_role;`);
     await db.query("INSERT INTO auth.users VALUES($1),($2)", [alice, bob]);
     await db.exec(
-      await readFile("backend/migrations/001_soartrace.sql", "utf8"),
+      await readFile(
+        "supabase/migrations/20261110000000_soartrace.sql",
+        "utf8",
+      ),
     );
     async function asUser(uid: string, role = "authenticated") {
       await db.exec("RESET ROLE");

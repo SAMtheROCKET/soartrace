@@ -1,8 +1,8 @@
 # Soartrace Native 0.1
 
-A native iPhone/Android glider-flight recorder and 3D replay prototype. It uses React Native views, native location services, SQLite and SVG rendering. There is no WebView, browser wrapper or hosted website inside the app.
+A native iPhone/Android glider-flight recorder and 3D replay prototype. It uses React Native views, native location services, SQLite and SVG rendering. Optional online map views use an in-app WebView for map tiles; recording and the offline 3D track do not need it.
 
-**This package contains source code, not an installable IPA/APK.** iOS installation requires an Apple-signed build. Account and subscription flows require your own backend/store configuration. No service account, paid subscription, store listing or live backend has been created for you.
+**This repository tracks source code; preview builds are not committed.** iOS installation requires an Apple-signed build. Account and subscription flows require your own backend and store configuration.
 
 ## The product flow
 
@@ -24,7 +24,8 @@ A subscription expiry blocks additional saves above the free allowance. It does 
 - Background GPS task writes latitude, longitude, device altitude, timestamp and accuracy into on-device SQLite.
 - Pause/resume creates separate segments. Late/stale fixes are rejected. Replay does not bridge gaps over 15 seconds.
 - Native 3D trajectory: orbit, zoom, time slider, pause/play, 1×/8×/32× speed.
-- Offline reference grid; no map subscription, satellite tiles or API key needed.
+- Offline 3D track with a reference grid; free online terrain and street tile views.
+- Optional Google satellite and photorealistic 3D previews using a Maps Demo Key entered on the device.
 - Authenticated archive/export gates; Supabase email-code sign-in integration.
 - Server-enforced quotas, private per-user rows, idempotent uploads and account deletion.
 - RevenueCat integration for native store purchase, restoration and management.
@@ -32,9 +33,9 @@ A subscription expiry blocks additional saves above the free allowance. It does 
 
 This first version records coordinates only. It does not measure aircraft roll, pitch, yaw, airspeed, load factor, terrain clearance, or six-axis motion. The moving replay marker is a position marker, not a measured aircraft attitude.
 
-## Try it on your iPhone
+## Try it on a laptop, then a phone
 
-See **[docs/SETUP.md](docs/SETUP.md)** for the full sequence, including a Windows-friendly cloud-build path. You do not need a Mac for an EAS cloud build; local Xcode and the iOS Simulator require macOS.
+See **[docs/SETUP.md](docs/SETUP.md)** for the full sequence, including the Android emulator path on Windows. You do not need a Mac for an EAS cloud build; local Xcode and the iOS Simulator require macOS.
 
 1. Install a supported Node.js LTS release (this project was checked with Node 24). Extract this folder and run `npm ci`.
 2. Copy `.env.example` to `.env`. Choose your own app identifiers. Leave account/store keys blank for an initial guest-only test.
@@ -71,8 +72,8 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for the exact validation perfor
 | `src/services/auth.ts` | Email OTP and secure session-token storage |
 | `src/services/cloud.ts` | Account-bound uploads, sync, downloads and deletion |
 | `src/services/billing.ts` | Store purchases via RevenueCat |
-| `backend/migrations/001_soartrace.sql` | Private data, authoritative quota and immutable cloud saves |
-| `backend/functions/` | Subscription reconciliation/webhook and account deletion |
+| `supabase/migrations/20261110000000_soartrace.sql` | Private data, authoritative quota and immutable cloud saves |
+| `supabase/functions/` | Subscription reconciliation/webhook and account deletion |
 | `app.config.ts`, `eas.json` | Native permissions and build profiles |
 | `tests/` | Track/replay rules plus tests of the actual PostgreSQL migration |
 

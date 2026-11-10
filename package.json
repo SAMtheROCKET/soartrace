@@ -11,7 +11,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "bundle:check": "expo export --platform ios --platform android --output-dir .bundle-check",
     "prebuild": "expo prebuild",
-    "format": "prettier --write App.tsx index.ts app.config.ts src tests plugins backend/functions",
+    "format": "prettier --write App.tsx index.ts app.config.ts src tests plugins supabase/functions",
     "eas-build-post-install": "node scripts/check-config.mjs"
   },
   "dependencies": {
@@ -40,6 +40,7 @@
     "@types/node": "^24.19.2",
     "@types/react": "^19.2.0",
     "prettier": "^3.9.10",
+    "supabase": "^3.1.0",
     "tsx": "^4.21.0",
     "typescript": "~6.0.3"
   }

@@ -13,3 +13,4 @@ private-api-key-google-maps
 *.mobileprovision
 .native-config-check.json
 supabase/.temp/
+supabase/.branches/
