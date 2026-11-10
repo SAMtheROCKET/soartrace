@@ -1,5 +1,15 @@
 # Verification record
 
+## 2026-11-10 preview and hosted backend
+
+- Expo Android preview APK and iOS simulator build completed. The Android APK was installed and visually checked in the Pixel 9 emulator: the sample flight, free terrain map, account screen, and sign-in email form rendered. The five selectable views were checked in the previous preview. The iOS artifact has not been visually checked because this workspace is Windows.
+- The `soartrace-dev` Supabase migration was applied and recorded as version `20261110133350`. Hosted queries confirmed `plan_limits`, `entitlements`, and `flights`, with row security enabled on all three. Neither anonymous nor authenticated clients have direct INSERT permission. The free and Pro limits are 3 and 1,000.
+- All three Edge Functions are active with gateway JWT verification disabled, as their own handlers validate user tokens or the webhook secret. Each returned HTTP 401 to an unauthenticated POST.
+- The Android package resolves `soartrace://auth/callback` to Soartrace. A real email-link sign-in, cloud save/sync, purchases, and account deletion have not yet been tested end to end.
+- TypeScript checks passed. The full Node test suite passed: 19 tests, 0 failures.
+
+## 2026-10-31 source checks
+
 Checked in the build workspace on 2026-10-31.
 
 | Check | Result |
@@ -18,7 +28,7 @@ The automated tests cover invalid GPS data, duplicate fixes, gaps and pause segm
 
 The PostgreSQL tests run the actual migration SQL. They do not run independent hosted Postgres connections, real Supabase authentication, Edge network calls, RevenueCat or store transactions. Deno checks validate Edge Function types, not their live integrations.
 
-**No IPA or APK has been compiled or signed here. No iPhone, Android device or native emulator was available for visual or sensor testing.** Metro/Hermes output is not proof that native platform compilation, store entitlements or background GPS behave correctly on a device.
+At the time of these source checks, no IPA or APK had been compiled or signed, and no native emulator was available. The later preview and emulator checks are recorded above. Metro/Hermes output alone is not proof that store entitlements or background GPS behave correctly on a device.
 
 The native screens still need visual/accessibility inspection on real devices. The phone's locked-screen recorder, permission prompts, file-sharing receivers, battery behavior, account emails and sandbox purchases must pass the acceptance checks in `LAUNCH.md` before pilot distribution.
 
