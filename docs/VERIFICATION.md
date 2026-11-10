@@ -1,5 +1,12 @@
 # Verification record
 
+## 2026-11-11 live account and flight test
+
+- A fresh Supabase email link opened the Android emulator app and signed in the test account. The signed-in Library showed the Free plan with 0 of 3 slots used.
+- An emulator GPS route produced a six-fix test recording. Saving it showed `SYNCED` in the Library; a hosted Supabase query found one flight with six fixes. Deleting it in the app returned the Library to 0 of 3, and the hosted query returned zero flights and zero fixes.
+- The first attempt to start recording encountered a transient SQLite `database is locked` error. The source now retries brief SQLite lock contention and explicitly removes child fixes inside exclusive transactions, whose connections do not inherit the original connection's foreign-key setting. TypeScript and all 21 local tests passed. The updated emulator build is pending installation and recorder retest.
+- Subscription purchase/restore, account deletion, real-device background GPS, and iPhone installation remain untested or unconfigured.
+
 ## 2026-11-10 preview and hosted backend
 
 - Expo Android preview APK and iOS simulator build completed. The Android APK was installed and visually checked in the Pixel 9 emulator: the sample flight, free terrain map, account screen, and sign-in email form rendered. The five selectable views were checked in the previous preview. The iOS artifact has not been visually checked because this workspace is Windows.
