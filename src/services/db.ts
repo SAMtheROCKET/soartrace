@@ -9,6 +9,7 @@ import type {
   FlightSummary,
 } from "../core/types";
 import { cleanFix, MAX_FIXES, normalizeFixes } from "../core/flight";
+import { retryBusy } from "../core/sqlite-retry";
 
 type Row = {
   id: string;
@@ -36,12 +37,13 @@ export function db() {
   })());
 }
 export async function setSetting(key: string, value: string) {
-  await (
-    await db()
-  ).runAsync(
-    "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
-    key,
-    value,
+  const d = await db();
+  await retryBusy(() =>
+    d.runAsync(
+      "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+      key,
+      value,
+    ),
   );
 }
 export async function setting(key: string) {
@@ -60,98 +62,107 @@ export async function createRecording(replace: boolean) {
   const d = await db(),
     id = Crypto.randomUUID(),
     now = Date.now();
-  await d.withExclusiveTransactionAsync(async (tx) => {
-    const old = await tx.getFirstAsync<Row>(
-      "SELECT * FROM flights WHERE saved=0 LIMIT 1",
-    );
-    if (old?.state === "recording")
-      throw new Error("Stop the current recording before starting another.");
-    if (old && !replace)
-      throw new Error(
-        "An unsaved draft is available. Replay or replace it first.",
+  await retryBusy(() =>
+    d.withExclusiveTransactionAsync(async (tx) => {
+      const old = await tx.getFirstAsync<Row>(
+        "SELECT * FROM flights WHERE saved=0 LIMIT 1",
       );
-    if (old) await tx.runAsync("DELETE FROM flights WHERE id=?", old.id);
-    await tx.runAsync(
-      "INSERT INTO flights(id,name,created_at,state,eligible_from) VALUES(?,?,?,?,?)",
-      id,
-      `Flight · ${new Date(now).toLocaleDateString()}`,
-      now,
-      "recording",
-      now,
-    );
-    await tx.runAsync(
-      "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
-      "active_flight",
-      id,
-    );
-  });
+      if (old?.state === "recording")
+        throw new Error("Stop the current recording before starting another.");
+      if (old && !replace)
+        throw new Error(
+          "An unsaved draft is available. Replay or replace it first.",
+        );
+      if (old) {
+        // Expo's exclusive transaction connection does not inherit foreign_keys.
+        await tx.runAsync("DELETE FROM fixes WHERE flight_id=?", old.id);
+        await tx.runAsync("DELETE FROM flights WHERE id=?", old.id);
+      }
+      await tx.runAsync(
+        "INSERT INTO flights(id,name,created_at,state,eligible_from) VALUES(?,?,?,?,?)",
+        id,
+        `Flight · ${new Date(now).toLocaleDateString()}`,
+        now,
+        "recording",
+        now,
+      );
+      await tx.runAsync(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+        "active_flight",
+        id,
+      );
+    }),
+  );
   return id;
 }
 export async function appendLocations(fixes: Fix[]) {
   const d = await db();
   let reachedLimit = false;
-  await d.withExclusiveTransactionAsync(async (tx) => {
-    const row = await tx.getFirstAsync<Row>(
-      "SELECT * FROM flights WHERE id=(SELECT value FROM settings WHERE key='active_flight') AND state='recording'",
-    );
-    if (!row) return;
-    const count =
-      (
-        await tx.getFirstAsync<{ n: number }>(
-          "SELECT COUNT(*) n FROM fixes WHERE flight_id=?",
-          row.id,
+  await retryBusy(() =>
+    d.withExclusiveTransactionAsync(async (tx) => {
+      reachedLimit = false;
+      const row = await tx.getFirstAsync<Row>(
+        "SELECT * FROM flights WHERE id=(SELECT value FROM settings WHERE key='active_flight') AND state='recording'",
+      );
+      if (!row) return;
+      const count =
+        (
+          await tx.getFirstAsync<{ n: number }>(
+            "SELECT COUNT(*) n FROM fixes WHERE flight_id=?",
+            row.id,
+          )
+        )?.n ?? 0;
+      const last =
+        (
+          await tx.getFirstAsync<{ t: number }>(
+            "SELECT MAX(t) t FROM fixes WHERE flight_id=?",
+            row.id,
+          )
+        )?.t ?? 0;
+      let added = 0,
+        prev = last;
+      for (const raw of fixes) {
+        const p = cleanFix(raw);
+        if (
+          !p ||
+          p.t < row.eligible_from ||
+          p.t <= prev ||
+          p.t > Date.now() + 60_000
         )
-      )?.n ?? 0;
-    const last =
-      (
-        await tx.getFirstAsync<{ t: number }>(
-          "SELECT MAX(t) t FROM fixes WHERE flight_id=?",
-          row.id,
-        )
-      )?.t ?? 0;
-    let added = 0,
-      prev = last;
-    for (const raw of fixes) {
-      const p = cleanFix(raw);
-      if (
-        !p ||
-        p.t < row.eligible_from ||
-        p.t <= prev ||
-        p.t > Date.now() + 60_000
-      )
-        continue;
-      if (count + added >= MAX_FIXES) {
-        reachedLimit = true;
+          continue;
+        if (count + added >= MAX_FIXES) {
+          reachedLimit = true;
+          await tx.runAsync(
+            "UPDATE flights SET state='paused',error=? WHERE id=?",
+            "Point limit reached. Stop and save this flight.",
+            row.id,
+          );
+          break;
+        }
         await tx.runAsync(
-          "UPDATE flights SET state='paused',error=? WHERE id=?",
-          "Point limit reached. Stop and save this flight.",
+          "INSERT OR IGNORE INTO fixes VALUES(?,?,?,?,?,?,?,?,?)",
+          row.id,
+          p.t,
+          p.lat,
+          p.lon,
+          p.alt,
+          p.accuracy,
+          p.altitudeAccuracy,
+          p.groundSpeed,
+          !last || (row.segment_pending && added === 0) || p.t - prev > 15_000
+            ? 1
+            : 0,
+        );
+        prev = p.t;
+        added++;
+      }
+      if (added && !reachedLimit)
+        await tx.runAsync(
+          "UPDATE flights SET segment_pending=0,error=NULL WHERE id=?",
           row.id,
         );
-        break;
-      }
-      await tx.runAsync(
-        "INSERT OR IGNORE INTO fixes VALUES(?,?,?,?,?,?,?,?,?)",
-        row.id,
-        p.t,
-        p.lat,
-        p.lon,
-        p.alt,
-        p.accuracy,
-        p.altitudeAccuracy,
-        p.groundSpeed,
-        !last || (row.segment_pending && added === 0) || p.t - prev > 15_000
-          ? 1
-          : 0,
-      );
-      prev = p.t;
-      added++;
-    }
-    if (added && !reachedLimit)
-      await tx.runAsync(
-        "UPDATE flights SET segment_pending=0,error=NULL WHERE id=?",
-        row.id,
-      );
-  });
+    }),
+  );
   return reachedLimit;
 }
 export async function setRecordingState(
@@ -159,15 +170,19 @@ export async function setRecordingState(
   error: string | null = null,
 ) {
   const d = await db();
-  await d.runAsync(
-    "UPDATE flights SET state=?,error=?,eligible_from=?,segment_pending=1 WHERE id=(SELECT value FROM settings WHERE key=?)",
-    state,
-    error,
-    Date.now(),
-    "active_flight",
+  await retryBusy(() =>
+    d.runAsync(
+      "UPDATE flights SET state=?,error=?,eligible_from=?,segment_pending=1 WHERE id=(SELECT value FROM settings WHERE key=?)",
+      state,
+      error,
+      Date.now(),
+      "active_flight",
+    ),
   );
   if (state === "ready")
-    await d.runAsync("DELETE FROM settings WHERE key=?", "active_flight");
+    await retryBusy(() =>
+      d.runAsync("DELETE FROM settings WHERE key=?", "active_flight"),
+    );
 }
 export async function activeId() {
   return setting("active_flight");
@@ -244,39 +259,49 @@ export async function library(owner: string): Promise<FlightSummary[]> {
   }));
 }
 export async function markSaved(id: string, owner: string) {
-  await (
-    await db()
-  ).runAsync(
-    "UPDATE flights SET owner_id=?,saved=1,pending_sync=1,error=NULL WHERE id=? AND state='ready' AND (owner_id IS NULL OR owner_id=?)",
-    owner,
-    id,
-    owner,
+  const d = await db();
+  await retryBusy(() =>
+    d.runAsync(
+      "UPDATE flights SET owner_id=?,saved=1,pending_sync=1,error=NULL WHERE id=? AND state='ready' AND (owner_id IS NULL OR owner_id=?)",
+      owner,
+      id,
+      owner,
+    ),
   );
 }
 export async function markSynced(id: string) {
-  await (
-    await db()
-  ).runAsync(
-    "UPDATE flights SET cloud_saved=1,pending_sync=0,error=NULL WHERE id=?",
-    id,
+  const d = await db();
+  await retryBusy(() =>
+    d.runAsync(
+      "UPDATE flights SET cloud_saved=1,pending_sync=0,error=NULL WHERE id=?",
+      id,
+    ),
   );
 }
 export async function syncError(id: string, message: string) {
-  await (
-    await db()
-  ).runAsync("UPDATE flights SET error=? WHERE id=?", message, id);
+  const d = await db();
+  await retryBusy(() =>
+    d.runAsync("UPDATE flights SET error=? WHERE id=?", message, id),
+  );
 }
 export async function removeFlight(id: string) {
-  await (
-    await db()
-  ).runAsync("DELETE FROM flights WHERE id=? AND state<>?", id, "recording");
+  const d = await db();
+  await retryBusy(() =>
+    d.runAsync("DELETE FROM flights WHERE id=? AND state<>?", id, "recording"),
+  );
 }
 export async function purgeAccount(owner: string) {
   const d = await db();
-  await d.withExclusiveTransactionAsync(async (tx) => {
-    await tx.runAsync("DELETE FROM flights WHERE owner_id=?", owner);
-    await tx.runAsync("DELETE FROM settings WHERE key=?", `status:${owner}`);
-  });
+  await retryBusy(() =>
+    d.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync(
+        "DELETE FROM fixes WHERE flight_id IN (SELECT id FROM flights WHERE owner_id=?)",
+        owner,
+      );
+      await tx.runAsync("DELETE FROM flights WHERE owner_id=?", owner);
+      await tx.runAsync("DELETE FROM settings WHERE key=?", `status:${owner}`);
+    }),
+  );
 }
 export async function cachedStatus(
   owner: string,
@@ -298,30 +323,33 @@ export async function importCloud(owner: string, file: FlightFile) {
   // Do not overwrite a row belonging to a different account, even if a remote ID collides.
   if (existing && existing.ownerId !== owner) return;
   const fixes = normalizeFixes(file.fixes);
-  await d.withExclusiveTransactionAsync(async (tx) => {
-    await tx.runAsync("DELETE FROM flights WHERE id=?", file.id);
-    await tx.runAsync(
-      "INSERT INTO flights(id,name,created_at,state,owner_id,saved,pending_sync,cloud_saved,demo,eligible_from) VALUES(?,?,?,?,?,1,0,1,?,?)",
-      file.id,
-      file.name,
-      file.createdAt,
-      "ready",
-      owner,
-      file.demo ? 1 : 0,
-      file.createdAt,
-    );
-    for (const p of fixes)
+  await retryBusy(() =>
+    d.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync("DELETE FROM fixes WHERE flight_id=?", file.id);
+      await tx.runAsync("DELETE FROM flights WHERE id=?", file.id);
       await tx.runAsync(
-        "INSERT INTO fixes VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO flights(id,name,created_at,state,owner_id,saved,pending_sync,cloud_saved,demo,eligible_from) VALUES(?,?,?,?,?,1,0,1,?,?)",
         file.id,
-        p.t,
-        p.lat,
-        p.lon,
-        p.alt,
-        p.accuracy,
-        p.altitudeAccuracy,
-        p.groundSpeed,
-        p.segmentStart ? 1 : 0,
+        file.name,
+        file.createdAt,
+        "ready",
+        owner,
+        file.demo ? 1 : 0,
+        file.createdAt,
       );
-  });
+      for (const p of fixes)
+        await tx.runAsync(
+          "INSERT INTO fixes VALUES(?,?,?,?,?,?,?,?,?)",
+          file.id,
+          p.t,
+          p.lat,
+          p.lon,
+          p.alt,
+          p.accuracy,
+          p.altitudeAccuracy,
+          p.groundSpeed,
+          p.segmentStart ? 1 : 0,
+        );
+    }),
+  );
 }
