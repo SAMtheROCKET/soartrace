@@ -55,7 +55,7 @@ Satellite and Google 3D are also selectable. For a local prototype, open [Google
 Create a project you own, choose an appropriate region and configure its email delivery. This gives you access to account registrations and private flight records through your own dashboard; do not expose that dashboard or its admin credentials in the app.
 
 1. Use a fresh project for the first test. The database migration and Edge Functions are already in the Supabase CLI layout under `supabase/`. Review the migration before applying it to an existing project.
-2. Enable email authentication. Configure the email sign-in template to show `{{ .Token }}` as a code, rather than only `{{ .ConfirmationURL }}`. The native app uses `verifyOtp` with type `email`; no email-link browser handoff is required.
+2. Email authentication is enabled by default. Under Authentication → URL Configuration, add `soartrace://auth/callback` to Additional Redirect URLs. The app handles the default Magic Link email when opened on the device. It also accepts an email code if you later use custom SMTP and change the Magic Link template to show `{{ .Token }}`.
 3. Set up production SMTP, email abuse/rate controls and your sender domain before a public launch. Default hosted email limits are for evaluation, not an operational email service.
 4. Put the project URL and **publishable** key in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` locally and in the selected EAS environment.
 5. The app's optional display name is stored as user metadata. Do not add address, date of birth, license number or other mandatory fields without a specific product need.
@@ -118,6 +118,8 @@ Choose whether your individual business or club owns each developer account, bac
 - Expo native builds: https://docs.expo.dev/build/setup/
 - Expo location behavior and background limitations: https://docs.expo.dev/versions/latest/sdk/location/
 - Supabase native auth: https://supabase.com/docs/guides/auth/quickstarts/react-native
+- Supabase mobile email links: https://supabase.com/docs/guides/auth/native-mobile-deep-linking
+- Supabase free-tier email template restriction: https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier
 - Supabase per-user row security: https://supabase.com/docs/guides/database/postgres/row-level-security
 - Supabase CLI project layout and migration deployment: https://supabase.com/docs/guides/local-development/cli-workflows and https://supabase.com/docs/guides/deployment/database-migrations
 - Supabase function deployment: https://supabase.com/docs/guides/functions/deploy

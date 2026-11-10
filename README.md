@@ -26,7 +26,7 @@ A subscription expiry blocks additional saves above the free allowance. It does 
 - Native 3D trajectory: orbit, zoom, time slider, pause/play, 1×/8×/32× speed.
 - Offline 3D track with a reference grid; free online terrain and street tile views.
 - Optional Google satellite and photorealistic 3D previews using a Maps Demo Key entered on the device.
-- Authenticated archive/export gates; Supabase email-code sign-in integration.
+- Authenticated archive/export gates; Supabase email-link sign-in with optional code entry.
 - Server-enforced quotas, private per-user rows, idempotent uploads and account deletion.
 - RevenueCat integration for native store purchase, restoration and management.
 - Deployment source, configuration examples and meaningful automated tests.
@@ -69,7 +69,7 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for the exact validation perfor
 | `src/core/` | GPS validation, time interpolation, exports, demo and local quota hints |
 | `src/services/recorder.ts` | Top-level background task and permission flow |
 | `src/services/db.ts` | SQLite persistence, one guest draft, offline archive |
-| `src/services/auth.ts` | Email OTP and secure session-token storage |
+| `src/services/auth.ts` | Email link/code sign-in and secure session-token storage |
 | `src/services/cloud.ts` | Account-bound uploads, sync, downloads and deletion |
 | `src/services/billing.ts` | Store purchases via RevenueCat |
 | `supabase/migrations/20261110000000_soartrace.sql` | Private data, authoritative quota and immutable cloud saves |

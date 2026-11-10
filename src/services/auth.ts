@@ -2,6 +2,7 @@ import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
 import { createClient, processLock } from "@supabase/supabase-js";
+import { emailCallback, emailLinkTokens } from "../core/authLink";
 
 // Split session values into small items. A new index is committed only after all chunks exist.
 const storage = {
@@ -72,7 +73,7 @@ if (supabase)
     if (state === "active") supabase.auth.startAutoRefresh();
     else supabase.auth.stopAutoRefresh();
   });
-export async function sendCode(email: string) {
+export async function sendCode(email: string, name = "") {
   if (!supabase)
     throw new Error(
       "Account service is not configured in this build. Guest recording and replay are available.",
@@ -81,9 +82,21 @@ export async function sendCode(email: string) {
     throw new Error("Enter a valid email address.");
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: true },
+    options: {
+      shouldCreateUser: true,
+      emailRedirectTo: emailCallback,
+      data: name.trim() ? { display_name: name.trim().slice(0, 60) } : {},
+    },
   });
   if (error) throw error;
+}
+export async function completeEmailLink(link: string) {
+  if (!supabase) return null;
+  const tokens = emailLinkTokens(link);
+  if (!tokens) return null;
+  const { data, error } = await supabase.auth.setSession(tokens);
+  if (error) throw error;
+  return data.user;
 }
 export async function verifyCode(email: string, token: string, name: string) {
   if (!supabase) throw new Error("Account service is unavailable.");

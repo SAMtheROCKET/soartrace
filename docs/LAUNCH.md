@@ -16,7 +16,7 @@ Subscriptions are wired through native store billing by default. Payment rules a
 | --- | --- |
 | Apple Developer Program | Signing/distributing through TestFlight and the App Store; currently US$99 per membership year or applicable local price |
 | Google Play developer registration | Publishing on Play; currently US$25 one-time registration fee |
-| Cloud database, backups and email delivery | Accounts, flight storage, sync and sign-in codes; usage and service plan determine cost |
+| Cloud database, backups and email delivery | Accounts, flight storage, sync and sign-in emails; usage and service plan determine cost |
 | Subscription service/store fees | RevenueCat usage terms and store commissions depend on your programs and revenue |
 | Build service | EAS has a free offering; build quotas/priority and later plans may have costs |
 | Support, policy hosting and monitoring | Needed to operate a paid service reliably |

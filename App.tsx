@@ -29,6 +29,7 @@ import {
   supabase,
   sendCode,
   verifyCode,
+  completeEmailLink,
 } from "./src/services/auth";
 import {
   billingReady,
@@ -202,7 +203,8 @@ function Soartrace() {
         if (mounted && recovered) setFlight(recovered);
         if (supabase) {
           const { data } = await supabase.auth.getSession();
-          if (mounted) setUser(data.session?.user ?? null);
+          if (mounted)
+            setUser((current) => current ?? data.session?.user ?? null);
         }
       } catch (e) {
         Alert.alert("Startup issue", message(e));
@@ -216,6 +218,41 @@ function Soartrace() {
     return () => {
       mounted = false;
       listener?.data.subscription.unsubscribe();
+    };
+  }, []);
+  useEffect(() => {
+    let mounted = true;
+    const handled = new Set<string>();
+    const receive = (url: string) => {
+      if (handled.has(url)) return;
+      handled.add(url);
+      void completeEmailLink(url)
+        .then((signedIn) => {
+          if (!mounted || !signedIn) return;
+          setUser(signedIn);
+          setAuthOpen(false);
+          setSent(false);
+          setNotice(
+            "You’re signed in. Save a flight to add it to your library.",
+          );
+        })
+        .catch(() => {
+          if (mounted)
+            Alert.alert(
+              "Soartrace",
+              "The sign-in link did not work. Request a new email.",
+            );
+        });
+    };
+    void Linking.getInitialURL().then((url) => {
+      if (url) receive(url);
+    });
+    const subscription = Linking.addEventListener("url", ({ url }) =>
+      receive(url),
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
     };
   }, []);
   useEffect(() => {
@@ -1044,8 +1081,8 @@ function Soartrace() {
               {sent ? "Check your email." : "Keep the journey."}
             </Text>
             <Text style={s.body}>
-              Use an email code to create your account or sign in. Your route is
-              uploaded only when you choose to save it.
+              We’ll email a sign-in link. Your route is uploaded only when you
+              choose to save it.
             </Text>
             {!sent ? (
               <>
@@ -1072,11 +1109,11 @@ function Soartrace() {
                   placeholderTextColor="#7798A5"
                 />
                 <Button
-                  title="Send sign-in code"
+                  title="Send sign-in email"
                   disabled={!!busy || !backendReady}
                   onPress={() =>
-                    void run("Sending code", async () => {
-                      await sendCode(email.trim().toLowerCase());
+                    void run("Sending email", async () => {
+                      await sendCode(email.trim().toLowerCase(), name);
                       setSent(true);
                     })
                   }
@@ -1085,8 +1122,8 @@ function Soartrace() {
             ) : (
               <>
                 <Text style={s.body}>
-                  Enter the code sent to {email.trim()}. It expires; request a
-                  new code if needed.
+                  Open the sign-in link sent to {email.trim()} on this device.
+                  If your email contains a code instead, enter it below.
                 </Text>
                 <TextInput
                   accessibilityLabel="Email verification code"
