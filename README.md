@@ -72,7 +72,7 @@ See [docs/VERIFICATION.md](docs/VERIFICATION.md) for the exact validation perfor
 | `src/services/auth.ts` | Email link/code sign-in and secure session-token storage |
 | `src/services/cloud.ts` | Account-bound uploads, sync, downloads and deletion |
 | `src/services/billing.ts` | Store purchases via RevenueCat |
-| `supabase/migrations/20261110000000_soartrace.sql` | Private data, authoritative quota and immutable cloud saves |
+| `supabase/migrations/20261110133350_soartrace.sql` | Private data, authoritative quota and immutable cloud saves |
 | `supabase/functions/` | Subscription reconciliation/webhook and account deletion |
 | `app.config.ts`, `eas.json` | Native permissions and build profiles |
 | `tests/` | Track/replay rules plus tests of the actual PostgreSQL migration |

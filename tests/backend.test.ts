@@ -19,7 +19,7 @@ test("actual PostgreSQL migration enforces identity, quota, RLS, expiry and dele
     await db.query("INSERT INTO auth.users VALUES($1),($2)", [alice, bob]);
     await db.exec(
       await readFile(
-        "supabase/migrations/20261110000000_soartrace.sql",
+        "supabase/migrations/20261110133350_soartrace.sql",
         "utf8",
       ),
     );
