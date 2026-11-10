@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "bundle:check": "expo export --platform ios --platform android --output-dir .bundle-check",
+    "dashboard:functions": "node scripts/prepare-dashboard-functions.mjs",
     "prebuild": "expo prebuild",
     "format": "prettier --write App.tsx index.ts app.config.ts src tests plugins supabase/functions",
     "eas-build-post-install": "node scripts/check-config.mjs"

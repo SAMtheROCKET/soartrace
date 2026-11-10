@@ -71,6 +71,8 @@ npx supabase functions deploy
 
 `supabase/config.toml` sets `verify_jwt = false` for each function. Supabase's default hosted email service is suitable only for limited testing and may send only to project team addresses; configure your own SMTP before opening registration to others. If Windows Application Control blocks the CLI executable, use an approved development machine or deployment environment rather than changing security settings. Keep the migration history consistent: editing schema directly in the dashboard SQL editor bypasses the CLI's migration tracking.
 
+For a dashboard-only test when the CLI is unavailable, `npm run dashboard:functions` prepares standalone copies of the three functions in `.tools/supabase-dashboard/` for the Dashboard Edge Functions editor. The source files in `supabase/functions/` remain authoritative. The dashboard editor has no version history; preserve this repository and verify each deployment. Apply the SQL migration only to a fresh test project, and reconcile its migration history before later using `db push`.
+
 The gateway JWT check is disabled deliberately. The two user endpoints validate the supplied access token with `auth.getUser()` inside the function; the webhook validates its own secret. Do not remove those checks. Never deploy a user endpoint that trusts a user ID supplied in a request body.
 
 Supabase supplies `SUPABASE_URL` and `SUPABASE_SECRET_KEYS` in the Edge runtime; the code also accepts the legacy `SUPABASE_SERVICE_ROLE_KEY` when the newer key map is unavailable. Add the RevenueCat secrets through Supabase's secrets interface, not the mobile `.env`. `delete-account` works without RevenueCat configured for early account tests; configure its secret before enabling purchases.

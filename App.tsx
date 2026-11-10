@@ -244,9 +244,11 @@ function Soartrace() {
             );
         });
     };
-    void Linking.getInitialURL().then((url) => {
-      if (url) receive(url);
-    });
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (url) receive(url);
+      })
+      .catch(() => {});
     const subscription = Linking.addEventListener("url", ({ url }) =>
       receive(url),
     );
