@@ -14,7 +14,7 @@ All `EXPO_PUBLIC_*` values become part of the app bundle. Supabase's publishable
 
 ## 2. Build a guest-only app first
 
-An Expo account is needed for EAS cloud builds. Apple developer signing is needed for an iPhone installation. Android APK testing does not require publishing to Google Play.
+An Expo account is needed for EAS cloud builds. An EAS iPhone device build or TestFlight distribution needs an Apple Developer Program membership for signing. Android APK testing does not require publishing to Google Play. A free Apple Account can sign a personal iPhone test through Xcode on a Mac; Apple's Personal Team provisioning lasts seven days and cannot distribute through TestFlight. The iOS simulator build cannot be installed on a physical iPhone.
 
 ```sh
 npx eas-cli@latest login
@@ -118,6 +118,8 @@ Choose whether your individual business or club owns each developer account, bac
 ## Official references checked 2026-11-10
 
 - Expo native builds: https://docs.expo.dev/build/setup/
+- Apple free personal-device testing and provisioning limits: https://developer.apple.com/help/account/basics/about-your-developer-account
+- Expo iOS simulator build distinction: https://docs.expo.dev/build-reference/simulators/
 - Expo location behavior and background limitations: https://docs.expo.dev/versions/latest/sdk/location/
 - Supabase native auth: https://supabase.com/docs/guides/auth/quickstarts/react-native
 - Supabase mobile email links: https://supabase.com/docs/guides/auth/native-mobile-deep-linking
