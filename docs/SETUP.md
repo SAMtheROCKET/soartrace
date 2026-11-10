@@ -73,7 +73,7 @@ npx supabase functions deploy
 
 The gateway JWT check is disabled deliberately. The two user endpoints validate the supplied access token with `auth.getUser()` inside the function; the webhook validates its own secret. Do not remove those checks. Never deploy a user endpoint that trusts a user ID supplied in a request body.
 
-Supabase supplies `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the Edge runtime. Add the RevenueCat secrets through Supabase's secrets interface, not the mobile `.env`. `delete-account` works without RevenueCat configured for early account tests; configure its secret before enabling purchases.
+Supabase supplies `SUPABASE_URL` and `SUPABASE_SECRET_KEYS` in the Edge runtime; the code also accepts the legacy `SUPABASE_SERVICE_ROLE_KEY` when the newer key map is unavailable. Add the RevenueCat secrets through Supabase's secrets interface, not the mobile `.env`. `delete-account` works without RevenueCat configured for early account tests; configure its secret before enabling purchases.
 
 Change quotas by updating the singleton row in `public.plan_limits` using an administrator connection. The defaults are three free slots and 1,000 Pro slots. Update the initial UI fallback values in `src/core/policy.ts` and related copy if you change your offering; the server remains authoritative. Keep the Pro limit at 1,000 or below until cloud-list pagination is implemented.
 
@@ -121,6 +121,7 @@ Choose whether your individual business or club owns each developer account, bac
 - Supabase per-user row security: https://supabase.com/docs/guides/database/postgres/row-level-security
 - Supabase CLI project layout and migration deployment: https://supabase.com/docs/guides/local-development/cli-workflows and https://supabase.com/docs/guides/deployment/database-migrations
 - Supabase function deployment: https://supabase.com/docs/guides/functions/deploy
+- Supabase Edge Function secret keys: https://supabase.com/docs/guides/functions/secrets
 - RevenueCat React Native: https://www.revenuecat.com/docs/getting-started/installation/reactnative
 - RevenueCat current customer model: https://www.revenuecat.com/docs/api-v1/customer-info-model
 - RevenueCat webhooks: https://www.revenuecat.com/docs/integrations/webhooks

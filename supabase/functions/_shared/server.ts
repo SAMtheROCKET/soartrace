@@ -12,11 +12,14 @@ export function respond(body: unknown, status = 200) {
   });
 }
 export function admin() {
-  return createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
+  const availableKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  const secret = availableKeys
+    ? (JSON.parse(availableKeys) as Record<string, string>).default
+    : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!secret) throw new Error("admin_key_unavailable");
+  return createClient(Deno.env.get("SUPABASE_URL")!, secret, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 export async function authenticatedUser(req: Request) {
   const bearer = req.headers.get("Authorization");
