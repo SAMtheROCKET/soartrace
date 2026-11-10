@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#081d27" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Soartrace" />
+    <meta name="description" content="Explore and record flights with Soartrace on your iPhone." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./dialog.css" />
+    <script src="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.js" defer></script>
+    <script src="./app.js" defer></script>
+    <title>Soartrace</title>
+  </head>
+  <body>
+    <div id="app-shell">
+      <header class="header">
+        <div class="brand"><img src="./icon.png" alt="" /><div><strong>soartrace</strong><small>EVERY FLIGHT, ANOTHER PERSPECTIVE</small></div></div>
+        <span class="badge" id="header-badge">WEB PREVIEW</span>
+      </header>
+
+      <main>
+        <section id="flight-screen" class="screen active" aria-label="Flight">
+          <div class="eyebrow" id="flight-eyebrow">EXPLORE A SAMPLE</div>
+          <h1 id="flight-heading">See your flight unfold.</h1>
+          <div class="flight-subtitle"><span id="flight-name">Tochigi · sample flight</span><span class="badge" id="flight-badge">SIMULATED</span></div>
+
+          <div class="section-head"><span class="eyebrow">CHOOSE YOUR VIEW</span><span>Drag the map to explore</span></div>
+          <div class="view-grid" role="group" aria-label="Map view">
+            <button class="view-button active" data-view="terrain">Free terrain</button>
+            <button class="view-button" data-view="streets">Street map</button>
+            <button class="view-button" data-view="satellite">Satellite</button>
+            <button class="view-button" data-view="google3d">Google 3D</button>
+            <button class="view-button" data-view="track3d">3D track</button>
+          </div>
+          <div class="map-frame">
+            <div id="map" aria-label="Flight route map"></div>
+            <svg id="track3d" role="img" aria-label="Three dimensional flight track" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="map-overlay" id="map-overlay">Loading map…</div>
+            <span class="map-badge" id="map-badge">3D TERRAIN</span>
+            <span class="map-credit" id="map-credit">© Mapterhorn | OpenFreeMap © OpenMapTiles · OpenStreetMap</span>
+          </div>
+          <p class="map-note" id="map-note">Map line shows the ground route; device altitude is shown below. Map tiles need internet.</p>
+
+          <div class="stats">
+            <div><strong id="stat-time">00:00</strong><span>ELAPSED</span></div>
+            <div><strong id="stat-alt">25 m</strong><span>DEVICE ALTITUDE</span></div>
+            <div><strong id="stat-dist">14.9 km</strong><span>GROUND DISTANCE</span></div>
+          </div>
+
+          <div class="card replay-card" id="replay-card">
+            <input id="replay-position" type="range" min="0" max="1080" value="0" aria-label="Replay time" />
+            <div class="replay-time"><span id="replay-current">00:00</span><span id="replay-total">18:00</span></div>
+            <div class="button-row"><button class="primary" id="replay-toggle">▶ Replay flight</button><button class="secondary speed-button" id="replay-speed" aria-label="Replay speed">8×</button></div>
+          </div>
+
+          <div class="card recording-card" id="recording-card">
+            <h2>Record on this iPhone</h2>
+            <p id="record-description">This web version can record GPS while it stays open. Locking the screen pauses it. Use the native app for background recording.</p>
+            <div class="button-row" id="record-idle-actions"><button class="primary" id="record-start">● Record a flight</button></div>
+            <div class="button-row hidden" id="record-live-actions"><button class="secondary" id="record-pause">Pause</button><button class="primary" id="record-stop">Stop & review</button></div>
+            <div class="button-row hidden" id="record-ready-actions"><button class="secondary" id="record-save">Save on iPhone</button><button class="secondary" id="record-download">Download</button></div>
+            <p class="record-status" id="record-status" role="status"></p>
+          </div>
+
+          <div class="card detail-card"><h2 id="detail-heading">A free first flight</h2><p id="detail-body">This 18-minute synthetic flight lets you try replay without an account, GPS permission or an internet connection.</p><p class="muted">The 3D grid is a reference plane, not terrain. Orange marks indicate missing altitude. Gaps are not interpolated.</p></div>
+          <p class="safety-note">For post-flight review. Not a navigation or safety instrument.</p>
+        </section>
+
+        <section id="library-screen" class="screen" aria-label="Library">
+          <div class="eyebrow">ON THIS IPHONE</div><h1>Flights worth keeping.</h1>
+          <div class="card library-intro"><h2>Local library <span class="count" id="library-count">0</span></h2><p>Flights in this web app stay on this iPhone. Download a copy to Files for backup. This preview does not sync with your Soartrace account.</p></div>
+          <div id="library-list"></div>
+        </section>
+
+        <section id="info-screen" class="screen" aria-label="About and setup">
+          <div class="eyebrow">YOUR IPHONE PREVIEW</div><h1>Soartrace in one tap.</h1>
+          <div class="card install-card"><h2>Add to Home Screen</h2><ol><li>Open this page in <strong>Safari</strong>.</li><li>Tap <strong>Share</strong> <span aria-hidden="true">↗</span>.</li><li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li></ol><p>The Soartrace icon will open this web app without Safari’s address bar.</p></div>
+          <div class="card"><h2>Google map preview</h2><p>Satellite and Google 3D need your own Google Maps demo key. The key stays in this browser on this device.</p><label for="google-key">Demo key</label><input id="google-key" type="password" autocomplete="off" placeholder="Paste your demo key" /><div class="button-row"><button class="secondary" id="google-key-save">Save on iPhone</button><button class="text-button" id="google-key-clear">Clear key</button></div></div>
+          <div class="card"><h2>What this version can do</h2><p>Explore the sample, switch map views, record while open, replay, save locally and download GPX, JSON or CSV.</p><h3>Current limits</h3><p>Screen lock or switching apps pauses web recording. Cloud sync, subscriptions and certified flight logging are not part of this preview. Check free space and download copies of flights you want to keep.</p></div>
+          <p class="safety-note">For post-flight review. Not a navigation or safety instrument.</p>
+        </section>
+      </main>
+
+      <nav class="tabbar" aria-label="Main navigation"><button class="active" data-tab="flight"><span aria-hidden="true">↗</span>Flight</button><button data-tab="library"><span aria-hidden="true">▤</span>Library</button><button data-tab="info"><span aria-hidden="true">○</span>About</button></nav>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>

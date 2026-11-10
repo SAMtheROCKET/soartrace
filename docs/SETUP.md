@@ -1,5 +1,11 @@
 # Build, configure and install
 
+## Free iPhone Home Screen preview
+
+For an iPhone test without Apple Developer Program membership or a Mac, open the private [Soartrace iPhone preview](https://soartrace-iphone-preview-20261111.cheerysloth5.chatgpt.site) in **Safari** on your iPhone. Sign in to the owning ChatGPT account if requested. Tap **Share → Add to Home Screen → Add**. The Soartrace icon then launches the web app from the Home Screen. Its source and limits are documented in [`iphone-web/README.md`](../iphone-web/README.md).
+
+This web version includes a synthetic sample, map choices, replay and a local flight library. It can record GPS only while open with the screen awake. It does not provide the native app's background recording, Supabase sync or subscriptions. Download a flight file before relying on local storage. Use the native installation steps below when signed iOS builds become available.
+
 ## 1. Prepare the project
 
 Use Node 22/24 LTS as supported by Expo SDK 58; this delivery was tested with Node 24. Install Git for the build tools. From this folder:
