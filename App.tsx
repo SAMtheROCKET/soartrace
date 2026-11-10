@@ -236,11 +236,13 @@ function Soartrace() {
             "You’re signed in. Save a flight to add it to your library.",
           );
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (mounted)
             Alert.alert(
               "Soartrace",
-              "The sign-in link did not work. Request a new email.",
+              error instanceof Error
+                ? error.message
+                : "The sign-in link did not work. Request a new email.",
             );
         });
     };

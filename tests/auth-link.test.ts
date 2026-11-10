@@ -31,4 +31,7 @@ test("email link accepts only the app callback and complete session tokens", () 
   assert.throws(() =>
     emailLinkTokens("soartrace://auth/callback#error=access_denied"),
   );
+  assert.throws(() =>
+    emailLinkTokens("soartrace://auth/callback?error=access_denied"),
+  );
 });

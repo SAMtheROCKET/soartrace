@@ -17,7 +17,7 @@ export function emailLinkTokens(link: string) {
   )
     return null;
   const values = new URLSearchParams(parsed.hash.slice(1));
-  if (values.has("error"))
+  if (values.has("error") || parsed.searchParams.has("error"))
     throw new Error("The sign-in link expired. Request a new email.");
   const access_token = values.get("access_token");
   const refresh_token = values.get("refresh_token");
