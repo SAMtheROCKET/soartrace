@@ -4,7 +4,9 @@
 
 - A fresh Supabase email link opened the Android emulator app and signed in the test account. The signed-in Library showed the Free plan with 0 of 3 slots used.
 - An emulator GPS route produced a six-fix test recording. Saving it showed `SYNCED` in the Library; a hosted Supabase query found one flight with six fixes. Deleting it in the app returned the Library to 0 of 3, and the hosted query returned zero flights and zero fixes.
-- The first attempt to start recording encountered a transient SQLite `database is locked` error. The source now retries brief SQLite lock contention and explicitly removes child fixes inside exclusive transactions, whose connections do not inherit the original connection's foreign-key setting. TypeScript and all 21 local tests passed. The updated emulator build is pending installation and recorder retest.
+- The first attempt to start recording encountered a transient SQLite `database is locked` error. The source now retries brief SQLite lock contention and explicitly removes child fixes inside exclusive transactions, whose connections do not inherit the original connection's foreign-key setting. TypeScript and all 21 local tests passed.
+- The updated Android APK (Expo build `7338da27-2a5b-4006-b5bf-fa270fdf8786`) was installed over the emulator app. Recording started without a database error, captured seven synthetic GPS fixes, and stopped into a replayable draft. Replacing that draft started a clean zero-fix recording. A second synthetic flight saved and synced, then was deleted; the Library returned to 0/3 and the hosted database again held zero flights and fixes.
+- An emulator review found two misleading recorder messages: the replacement prompt called a signed-in user's draft a guest draft, and the recording notice remained after stopping. Source copy and notice handling were corrected and typechecked; these copy changes are not in the installed APK yet.
 - Subscription purchase/restore, account deletion, real-device background GPS, and iPhone installation remain untested or unconfigured.
 
 ## 2026-11-10 preview and hosted backend

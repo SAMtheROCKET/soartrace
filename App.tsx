@@ -363,7 +363,9 @@ function Soartrace() {
       if (old) {
         Alert.alert(
           "Keep your existing draft?",
-          "You have one recoverable guest draft. Register and save it before replacing it.",
+          uid
+            ? "You have one recoverable draft. Save it before replacing it."
+            : "You have one recoverable guest draft. Register and save it before replacing it.",
           [
             {
               text: "Replay draft",
@@ -726,6 +728,11 @@ function Soartrace() {
                         if (live) await pauseRecording();
                         else await resumeRecording();
                         await refreshSelected();
+                        setNotice(
+                          live
+                            ? "Recording paused. Resume when ready."
+                            : "Recording on this phone. You can lock the screen. Avoid force-quitting the app.",
+                        );
                       })
                     }
                   />
@@ -746,6 +753,7 @@ function Soartrace() {
                               void run("Stopping", async () => {
                                 await stopRecording();
                                 await refreshSelected();
+                                setNotice("");
                               }),
                           },
                         ],
