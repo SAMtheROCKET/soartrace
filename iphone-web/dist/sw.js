@@ -1,4 +1,4 @@
-const CACHE = "soartrace-web-v2";
+const CACHE = "soartrace-web-v3";
 const SHELL = ["./", "./index.html", "./app.css", "./dialog.css", "./app.js", "./icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
