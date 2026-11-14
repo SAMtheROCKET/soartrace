@@ -15,6 +15,7 @@ const REQUIRED_MODULES = [
   "flight-math.js",
   "flight-store.js",
   "map-view.js",
+  "track3d-view.js",
   "recording.js",
   "flight-export.js",
   "account-views.js",

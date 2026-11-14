@@ -31,7 +31,8 @@ file for offline loading and uses a new cache name for each deployment.
 - `account.js` handles Supabase account and group requests.
 - `gpx-import.js` parses imported tracks.
 - `phase-analysis.js` estimates flight phases for pilot review.
-- `map-view.js` renders selectable map layers and the 3D track.
+- `map-view.js` renders selectable online map layers.
+- `track3d-view.js` projects recorded fixes onto the offline orbit view.
 - `recording.js` handles the visible-page GPS recording workflow.
 - `flight-export.js` creates GPX, CSV and JSON downloads.
 - `account-views.js` renders account, administrator and group screens.

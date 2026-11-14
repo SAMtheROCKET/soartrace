@@ -10,6 +10,7 @@ const SHELL = [
   "./gpx-import.js",
   "./phase-analysis.js",
   "./map-view.js",
+  "./track3d-view.js",
   "./recording.js",
   "./flight-export.js",
   "./account-views.js",
