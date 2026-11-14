@@ -2,6 +2,9 @@
 
 const account = (() => {
   const config = window.SOARTRACE_SUPABASE_CONFIG || {};
+  const PROFILE_COLUMNS =
+    "owner_id,email,full_name,first_name,middle_name,last_name," +
+    "country,phone,created_at";
   const client =
     config.url?.startsWith("https://") &&
     config.key?.startsWith("sb_publishable_") &&
@@ -38,6 +41,73 @@ const account = (() => {
   function check(error) {
     if (error) throw error;
   }
+  /** Complete registration details saved before Google sign-in. */
+  async function completePendingProfile() {
+    const pendingText = sessionStorage.getItem("soartrace-pending-profile");
+    if (!pendingText) return;
+    try {
+      const pendingProfile = JSON.parse(pendingText);
+      if (pendingProfile.email === state.user.email) {
+        await saveProfile(pendingProfile, false);
+        sessionStorage.removeItem("soartrace-pending-profile");
+      }
+    } catch (error) {
+      console.warn("Profile completion needs attention", error);
+    }
+  }
+
+  /** Read this member's profile, library status and access privileges. */
+  async function loadMemberState(ownerId) {
+    const [profile, status, request, admin] = await Promise.all([
+      client
+        .from("member_profiles")
+        .select(PROFILE_COLUMNS)
+        .eq("owner_id", ownerId)
+        .maybeSingle(),
+      client.rpc("library_status", { p_expected_owner: ownerId }),
+      client
+        .from("access_requests")
+        .select("status,requested_at")
+        .eq("owner_id", ownerId)
+        .maybeSingle(),
+      client
+        .from("app_admins")
+        .select("owner_id")
+        .eq("owner_id", ownerId)
+        .maybeSingle(),
+    ]);
+    for (const result of [profile, status, request, admin]) {
+      check(result.error);
+    }
+    state.profile = profile.data;
+    state.status = status.data;
+    state.request = request.data;
+    state.isAdmin = !!admin.data;
+  }
+
+  /** Recover a profile from earlier sign-in metadata when available. */
+  async function recoverMetadataProfile(ownerId) {
+    if (state.profile) return;
+    const metadata = state.user.user_metadata || {};
+    if (!metadata.display_name || !metadata.country) return;
+    await saveProfile(
+      {
+        full_name: metadata.display_name,
+        country: metadata.country,
+        phone: metadata.phone || "",
+      },
+      false,
+    );
+    const completed = await client
+      .from("member_profiles")
+      .select(PROFILE_COLUMNS)
+      .eq("owner_id", ownerId)
+      .maybeSingle();
+    check(completed.error);
+    state.profile = completed.data;
+  }
+
+  /** Refresh the active session and all account-specific screen data. */
   async function refresh() {
     if (!client) {
       onChange();
@@ -54,67 +124,9 @@ const account = (() => {
     state.request = null;
     state.isAdmin = false;
     if (state.user) {
-      const pendingText = sessionStorage.getItem("soartrace-pending-profile");
-      if (pendingText) {
-        try {
-          const pending = JSON.parse(pendingText);
-          if (pending.email === state.user.email) {
-            await saveProfile(pending, false);
-            sessionStorage.removeItem("soartrace-pending-profile");
-          }
-        } catch (error) {
-          console.warn("Profile completion needs attention", error);
-        }
-      }
-      const uid = state.user.id;
-      const [profile, status, request, admin] = await Promise.all([
-        client
-          .from("member_profiles")
-          .select(
-            "owner_id,email,full_name,first_name,middle_name,last_name,country,phone,created_at",
-          )
-          .eq("owner_id", uid)
-          .maybeSingle(),
-        client.rpc("library_status", { p_expected_owner: uid }),
-        client
-          .from("access_requests")
-          .select("status,requested_at")
-          .eq("owner_id", uid)
-          .maybeSingle(),
-        client
-          .from("app_admins")
-          .select("owner_id")
-          .eq("owner_id", uid)
-          .maybeSingle(),
-      ]);
-      for (const result of [profile, status, request, admin])
-        check(result.error);
-      state.profile = profile.data;
-      state.status = status.data;
-      state.request = request.data;
-      state.isAdmin = !!admin.data;
-      if (!state.profile) {
-        const metadata = state.user.user_metadata || {};
-        if (metadata.display_name && metadata.country) {
-          await saveProfile(
-            {
-              full_name: metadata.display_name,
-              country: metadata.country,
-              phone: metadata.phone || "",
-            },
-            false,
-          );
-          const completed = await client
-            .from("member_profiles")
-            .select(
-              "owner_id,email,full_name,first_name,middle_name,last_name,country,phone,created_at",
-            )
-            .eq("owner_id", uid)
-            .maybeSingle();
-          check(completed.error);
-          state.profile = completed.data;
-        }
-      }
+      await completePendingProfile();
+      await loadMemberState(state.user.id);
+      await recoverMetadataProfile(state.user.id);
     }
     onChange();
   }
@@ -136,15 +148,8 @@ const account = (() => {
         document.getElementById("google-sign-in-container"),
       ).catch((error) => console.warn("Google button unavailable", error));
   }
-  async function mountGoogleButton(element) {
-    if (
-      !element ||
-      !state.googleEnabled ||
-      !/^[\w-]+\.apps\.googleusercontent\.com$/.test(
-        config.googleClientId || "",
-      )
-    )
-      return;
+  /** Load Google's button library once when the provider is available. */
+  async function loadGoogleButtonLibrary() {
     if (!window.google?.accounts?.id) {
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
@@ -156,6 +161,10 @@ const account = (() => {
         document.head.append(script);
       });
     }
+  }
+
+  /** Create the nonce and SHA-256 digest required by Supabase OAuth. */
+  async function makeGoogleNonce() {
     const nonce = btoa(
       String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
     );
@@ -166,27 +175,45 @@ const account = (() => {
     const hashedNonce = Array.from(new Uint8Array(hash), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
+    return { nonce, hashedNonce };
+  }
+
+  /** Exchange a Google ID token for an active Supabase session. */
+  async function acceptGoogleCredential(response, nonce) {
+    try {
+      if (!response.credential) {
+        throw new Error("Google did not return a sign-in token.");
+      }
+      const { error } = await requiredClient().auth.signInWithIdToken({
+        provider: "google",
+        token: response.credential,
+        nonce,
+      });
+      check(error);
+      await refresh();
+    } catch (error) {
+      document.getElementById("account-status").textContent =
+        `Google sign-in failed: ${error.message}`;
+    }
+  }
+
+  /** Mount Google's button after the provider and client ID are ready. */
+  async function mountGoogleButton(element) {
+    if (
+      !element ||
+      !state.googleEnabled ||
+      !/^[\w-]+\.apps\.googleusercontent\.com$/.test(
+        config.googleClientId || "",
+      )
+    )
+      return;
+    await loadGoogleButtonLibrary();
+    const { nonce, hashedNonce } = await makeGoogleNonce();
     window.google.accounts.id.initialize({
       client_id: config.googleClientId,
       nonce: hashedNonce,
       ux_mode: "popup",
-      callback: (response) =>
-        void (async () => {
-          try {
-            if (!response.credential)
-              throw new Error("Google did not return a sign-in token.");
-            const { error } = await requiredClient().auth.signInWithIdToken({
-              provider: "google",
-              token: response.credential,
-              nonce,
-            });
-            check(error);
-            await refresh();
-          } catch (error) {
-            document.getElementById("account-status").textContent =
-              `Google sign-in failed: ${error.message}`;
-          }
-        })(),
+      callback: (response) => void acceptGoogleCredential(response, nonce),
     });
     window.google.accounts.id.renderButton(element, {
       theme: "filled_black",
@@ -323,22 +350,20 @@ const account = (() => {
       .join(" ");
     if (full_name.length > 80)
       throw new Error("Keep your combined name under 80 characters.");
-    const { error } = await requiredClient()
-      .from("member_profiles")
-      .upsert(
-        {
-          owner_id: user.id,
-          email: user.email,
-          full_name,
-          first_name,
-          middle_name,
-          last_name,
-          country,
-          phone,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "owner_id" },
-      );
+    const { error } = await requiredClient().from("member_profiles").upsert(
+      {
+        owner_id: user.id,
+        email: user.email,
+        full_name,
+        first_name,
+        middle_name,
+        last_name,
+        country,
+        phone,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "owner_id" },
+    );
     check(error);
     if (refreshAfter) await refresh();
   }

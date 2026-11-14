@@ -1,221 +1,363 @@
 "use strict";
 
+/** @typedef {{t:number,lat:number,lon:number,alt?:number,
+ * groundSpeed?:number,segmentStart?:boolean}} PhaseFix */
+
 const phaseAnalysis = (() => {
-  const rad = Math.PI / 180;
-  function distance(a, b) {
-    const x = (b.lon - a.lon) * rad * Math.cos(((a.lat + b.lat) * rad) / 2),
-      y = (b.lat - a.lat) * rad;
-    return 6371008.8 * Math.hypot(x, y);
+  const RADIANS_PER_DEGREE = Math.PI / 180;
+  const EARTH_RADIUS_M = 6371008.8;
+
+  /** Find the ground distance between two fixes in metres. */
+  function groundDistance(firstFix, secondFix) {
+    const longitudeDelta =
+      (secondFix.lon - firstFix.lon) *
+      RADIANS_PER_DEGREE *
+      Math.cos(((firstFix.lat + secondFix.lat) * RADIANS_PER_DEGREE) / 2);
+    const latitudeDelta = (secondFix.lat - firstFix.lat) * RADIANS_PER_DEGREE;
+    return EARTH_RADIUS_M * Math.hypot(longitudeDelta, latitudeDelta);
   }
-  function speed(fixes, i) {
-    if (Number.isFinite(fixes[i].groundSpeed)) return fixes[i].groundSpeed;
-    if (i < 1 || fixes[i].segmentStart) return 0;
-    const dt = (fixes[i].t - fixes[i - 1].t) / 1000;
-    return dt > 0 && dt < 30 ? distance(fixes[i - 1], fixes[i]) / dt : 0;
+
+  /** Estimate speed from adjacent fixes when device speed is missing. */
+  function groundSpeed(fixes, fixIndex) {
+    const currentFix = fixes[fixIndex];
+    if (Number.isFinite(currentFix.groundSpeed)) {
+      return currentFix.groundSpeed;
+    }
+    if (fixIndex < 1 || currentFix.segmentStart) return 0;
+    const previousFix = fixes[fixIndex - 1];
+    const elapsedSeconds = (currentFix.t - previousFix.t) / 1000;
+    return elapsedSeconds > 0 && elapsedSeconds < 30
+      ? groundDistance(previousFix, currentFix) / elapsedSeconds
+      : 0;
   }
-  function bearing(a, b) {
+
+  /** Find the planar heading between nearby geographical fixes. */
+  function routeBearing(firstFix, secondFix) {
     return Math.atan2(
-      (b.lon - a.lon) * Math.cos(((a.lat + b.lat) * rad) / 2),
-      b.lat - a.lat,
+      (secondFix.lon - firstFix.lon) *
+        Math.cos(((firstFix.lat + secondFix.lat) * RADIANS_PER_DEGREE) / 2),
+      secondFix.lat - firstFix.lat,
     );
   }
-  function analyze(fixes, calibration, manualEvents = []) {
-    if (!Array.isArray(fixes) || !fixes.length) return [];
-    const ground = Number(calibration?.fieldElevationM);
-    const hasGround =
-      Number.isFinite(ground) && calibration?.confirmed === true;
-    const agl = (i) =>
-      hasGround && Number.isFinite(fixes[i]?.alt)
-        ? fixes[i].alt - ground
-        : null;
+
+  /** Build a context that appends one estimated event of each type. */
+  function createAnalysisContext(fixes, calibration) {
+    const fieldElevation = Number(calibration?.fieldElevationM);
+    const calibrated =
+      Number.isFinite(fieldElevation) && calibration?.confirmed === true;
     const events = [];
-    function add(type, label, i, confidence = "estimated") {
-      if (i < 0 || i >= fixes.length || events.some((e) => e.type === type))
+    const heightAboveGround = (fixIndex) =>
+      calibrated && Number.isFinite(fixes[fixIndex]?.alt)
+        ? fixes[fixIndex].alt - fieldElevation
+        : null;
+    const addEvent = (
+      eventType,
+      eventLabel,
+      fixIndex,
+      confidence = "estimated",
+    ) => {
+      if (
+        fixIndex < 0 ||
+        fixIndex >= fixes.length ||
+        events.some((event) => event.type === eventType)
+      )
         return;
+      const selectedFix = fixes[fixIndex];
       events.push({
-        type,
-        label,
-        t: fixes[i].t,
-        index: i,
-        lat: fixes[i].lat,
-        lon: fixes[i].lon,
+        type: eventType,
+        label: eventLabel,
+        t: selectedFix.t,
+        index: fixIndex,
+        lat: selectedFix.lat,
+        lon: selectedFix.lon,
         confidence,
       });
-    }
-    add(
-      hasGround ? "ground_reference" : "track_start",
-      hasGround
-        ? "Ground reference confirmed"
-        : "Track start (no ground calibration)",
-      0,
-      hasGround ? "pilot confirmed" : "recorded",
-    );
-    let roll = -1,
-      liftoff = -1;
-    for (let i = 1; i < fixes.length; i++) {
-      const h = agl(i),
-        v = speed(fixes, i);
+    };
+    return { fixes, events, calibrated, heightAboveGround, addEvent };
+  }
+
+  /** Mark ground movement, launch roll and the first probable liftoff. */
+  function detectLaunch(context) {
+    const { fixes, heightAboveGround, addEvent } = context;
+    let rollIndex = -1;
+    let liftoffIndex = -1;
+    for (let fixIndex = 1; fixIndex < fixes.length; fixIndex++) {
+      const height = heightAboveGround(fixIndex);
+      const speed = groundSpeed(fixes, fixIndex);
       if (
-        roll < 0 &&
-        v >= 1 &&
-        v < 4 &&
-        (h === null || h < 15) &&
-        i + 2 < fixes.length &&
-        speed(fixes, i + 1) >= 1 &&
-        speed(fixes, i + 2) >= 1
-      )
-        add(
+        rollIndex < 0 &&
+        speed >= 1 &&
+        speed < 4 &&
+        (height === null || height < 15) &&
+        fixIndex + 2 < fixes.length &&
+        groundSpeed(fixes, fixIndex + 1) >= 1 &&
+        groundSpeed(fixes, fixIndex + 2) >= 1
+      ) {
+        addEvent(
           "ground_movement",
           "Ground movement / possible taxi",
-          i,
+          fixIndex,
           "low confidence",
         );
-      if (roll < 0 && v >= 4 && (h === null || h < 20)) {
-        if (i + 1 < fixes.length && speed(fixes, i + 1) >= 4) {
-          roll = i;
-          add("ground_roll", "Launch ground roll", i);
-        }
       }
       if (
-        liftoff < 0 &&
-        roll >= 0 &&
-        h !== null &&
-        h > 18 &&
-        v >= 7 &&
-        i + 1 < fixes.length &&
-        agl(i + 1) > 18
+        rollIndex < 0 &&
+        speed >= 4 &&
+        (height === null || height < 20) &&
+        fixIndex + 1 < fixes.length &&
+        groundSpeed(fixes, fixIndex + 1) >= 4
       ) {
-        liftoff = i;
-        add("liftoff", "Liftoff and initial climb", i);
+        rollIndex = fixIndex;
+        addEvent("ground_roll", "Launch ground roll", fixIndex);
+      }
+      if (
+        liftoffIndex < 0 &&
+        rollIndex >= 0 &&
+        height !== null &&
+        height > 18 &&
+        speed >= 7 &&
+        fixIndex + 1 < fixes.length &&
+        heightAboveGround(fixIndex + 1) > 18
+      ) {
+        liftoffIndex = fixIndex;
+        addEvent("liftoff", "Liftoff and initial climb", fixIndex);
       }
     }
-    if (liftoff >= 0) {
-      const climb = fixes.findIndex((_, i) => i > liftoff && agl(i) > 60);
-      if (climb >= 0) add("launch_climb", "Launch climb", climb);
-      const launchType = calibration?.launchType;
-      if (["winch", "aerotow", "car_tow", "bungee"].includes(launchType)) {
-        for (
-          let i = Math.max(liftoff + 5, climb + 1);
-          i < Math.min(fixes.length - 5, liftoff + 400);
-          i++
-        ) {
-          const j = Math.max(liftoff, i - 5),
-            dt = (fixes[i].t - fixes[j].t) / 1000;
-          if (
-            dt > 0 &&
-            agl(i) > 80 &&
-            (fixes[i].alt - fixes[j].alt) / dt < 0.3
-          ) {
-            add(
-              "possible_release",
-              "Possible launch end / release — review",
-              i,
-              "low confidence",
-            );
-            break;
-          }
-        }
-      }
-      for (let i = liftoff + 8; i < fixes.length - 2; i++) {
-        const start = Math.max(liftoff, i - 20),
-          dt = (fixes[i].t - fixes[start].t) / 1000;
-        if (
-          dt < 35 ||
-          dt > 180 ||
-          agl(i) < 80 ||
-          fixes[i].alt - fixes[start].alt < 20
-        )
-          continue;
-        let turn = 0;
-        for (let j = start + 2; j <= i; j++) {
-          let delta =
-            bearing(fixes[j - 1], fixes[j]) -
-            bearing(fixes[j - 2], fixes[j - 1]);
-          while (delta > Math.PI) delta -= 2 * Math.PI;
-          while (delta < -Math.PI) delta += 2 * Math.PI;
-          turn += delta;
-        }
-        if (Math.abs(turn) > Math.PI * 1.6) {
-          add("thermalling", "Possible thermalling", start, "low confidence");
-          break;
-        }
-      }
-      const finalTime = fixes.at(-1).t,
-        firstTime = fixes[0].t;
-      for (let i = liftoff + 3; i < fixes.length - 2; i++) {
-        const h = agl(i),
-          prev = agl(i - 3);
-        if (
-          h !== null &&
-          prev !== null &&
-          h > 200 &&
-          h < prev - 18 &&
-          fixes[i].t > firstTime + (finalTime - firstTime) * 0.5
-        ) {
-          add(
-            "final_glide",
-            "Possible final glide / descent",
-            i,
-            "low confidence",
-          );
-          break;
-        }
-      }
-      let approach = -1;
-      for (let i = liftoff + 1; i < fixes.length - 2; i++) {
-        const h = agl(i),
-          prev = agl(i - 2);
-        if (
-          h !== null &&
-          prev !== null &&
-          h < 200 &&
-          h > 20 &&
-          h < prev - 8 &&
-          fixes[i].t > firstTime + (finalTime - firstTime) * 0.55
-        ) {
-          approach = i;
-          add("approach", "Approach / circuit", i);
-          break;
-        }
-      }
-      if (approach >= 0) {
-        const lastHigh = fixes.findLastIndex((_, i) => agl(i) > 35);
-        for (let i = approach + 1; i < fixes.length - 1; i++) {
-          if (agl(i) !== null && agl(i) < 12 && speed(fixes, i) > 2) {
-            if (lastHigh < i) {
-              add("touchdown", "Possible touchdown", i, "low confidence");
-              if (i + 1 < fixes.length && speed(fixes, i + 1) > 2)
-                add("landing_roll", "Landing ground roll", i + 1);
-              const stopped = fixes.findIndex(
-                (_, j) =>
-                  j > i &&
-                  speed(fixes, j) < 2 &&
-                  j + 1 < fixes.length &&
-                  speed(fixes, j + 1) < 2,
-              );
-              if (stopped > i) add("stop", "Stopped", stopped);
-              break;
-            }
-          }
-        }
+    return liftoffIndex;
+  }
+
+  /** Mark launch climb and a possible tow or cable release. */
+  function detectLaunchEnd(context, calibration, liftoffIndex) {
+    const { fixes, heightAboveGround, addEvent } = context;
+    const climbIndex = fixes.findIndex(
+      (_fix, fixIndex) =>
+        fixIndex > liftoffIndex && heightAboveGround(fixIndex) > 60,
+    );
+    if (climbIndex >= 0) {
+      addEvent("launch_climb", "Launch climb", climbIndex);
+    }
+    const launchType = calibration?.launchType;
+    if (!["winch", "aerotow", "car_tow", "bungee"].includes(launchType)) {
+      return;
+    }
+    const searchStart = Math.max(liftoffIndex + 5, climbIndex + 1);
+    const searchEnd = Math.min(fixes.length - 5, liftoffIndex + 400);
+    for (let fixIndex = searchStart; fixIndex < searchEnd; fixIndex++) {
+      const earlierIndex = Math.max(liftoffIndex, fixIndex - 5);
+      const elapsedSeconds = (fixes[fixIndex].t - fixes[earlierIndex].t) / 1000;
+      if (
+        elapsedSeconds > 0 &&
+        heightAboveGround(fixIndex) > 80 &&
+        (fixes[fixIndex].alt - fixes[earlierIndex].alt) / elapsedSeconds < 0.3
+      ) {
+        addEvent(
+          "possible_release",
+          "Possible launch end / release — review",
+          fixIndex,
+          "low confidence",
+        );
+        break;
       }
     }
-    for (const mark of Array.isArray(manualEvents) ? manualEvents : []) {
-      if (!Number.isFinite(mark?.t) || typeof mark.label !== "string") continue;
-      const i = fixes.findIndex((f) => f.t >= mark.t);
-      const at = i < 0 ? fixes.length - 1 : i;
+  }
+
+  /** Sum signed heading changes across a candidate thermal turn. */
+  function accumulatedTurn(fixes, startIndex, endIndex) {
+    let turnRadians = 0;
+    for (let fixIndex = startIndex + 2; fixIndex <= endIndex; fixIndex++) {
+      let headingDelta =
+        routeBearing(fixes[fixIndex - 1], fixes[fixIndex]) -
+        routeBearing(fixes[fixIndex - 2], fixes[fixIndex - 1]);
+      while (headingDelta > Math.PI) headingDelta -= 2 * Math.PI;
+      while (headingDelta < -Math.PI) headingDelta += 2 * Math.PI;
+      turnRadians += headingDelta;
+    }
+    return turnRadians;
+  }
+
+  /** Mark the first plausible climb while circling. */
+  function detectThermalling(context, liftoffIndex) {
+    const { fixes, heightAboveGround, addEvent } = context;
+    for (
+      let fixIndex = liftoffIndex + 8;
+      fixIndex < fixes.length - 2;
+      fixIndex++
+    ) {
+      const startIndex = Math.max(liftoffIndex, fixIndex - 20);
+      const elapsedSeconds = (fixes[fixIndex].t - fixes[startIndex].t) / 1000;
+      if (
+        elapsedSeconds < 35 ||
+        elapsedSeconds > 180 ||
+        heightAboveGround(fixIndex) < 80 ||
+        fixes[fixIndex].alt - fixes[startIndex].alt < 20
+      )
+        continue;
+      if (
+        Math.abs(accumulatedTurn(fixes, startIndex, fixIndex)) >
+        Math.PI * 1.6
+      ) {
+        addEvent(
+          "thermalling",
+          "Possible thermalling",
+          startIndex,
+          "low confidence",
+        );
+        break;
+      }
+    }
+  }
+
+  /** Mark the first plausible late descent from altitude. */
+  function detectFinalGlide(context, liftoffIndex) {
+    const { fixes, heightAboveGround, addEvent } = context;
+    const firstTime = fixes[0].t;
+    const finalTime = fixes.at(-1).t;
+    for (
+      let fixIndex = liftoffIndex + 3;
+      fixIndex < fixes.length - 2;
+      fixIndex++
+    ) {
+      const height = heightAboveGround(fixIndex);
+      const previousHeight = heightAboveGround(fixIndex - 3);
+      if (
+        height !== null &&
+        previousHeight !== null &&
+        height > 200 &&
+        height < previousHeight - 18 &&
+        fixes[fixIndex].t > firstTime + (finalTime - firstTime) * 0.5
+      ) {
+        addEvent(
+          "final_glide",
+          "Possible final glide / descent",
+          fixIndex,
+          "low confidence",
+        );
+        break;
+      }
+    }
+  }
+
+  /** Find a late low descent that may be an approach. */
+  function detectApproach(context, liftoffIndex) {
+    const { fixes, heightAboveGround, addEvent } = context;
+    const firstTime = fixes[0].t;
+    const finalTime = fixes.at(-1).t;
+    for (
+      let fixIndex = liftoffIndex + 1;
+      fixIndex < fixes.length - 2;
+      fixIndex++
+    ) {
+      const height = heightAboveGround(fixIndex);
+      const previousHeight = heightAboveGround(fixIndex - 2);
+      if (
+        height !== null &&
+        previousHeight !== null &&
+        height < 200 &&
+        height > 20 &&
+        height < previousHeight - 8 &&
+        fixes[fixIndex].t > firstTime + (finalTime - firstTime) * 0.55
+      ) {
+        addEvent("approach", "Approach / circuit", fixIndex);
+        return fixIndex;
+      }
+    }
+    return -1;
+  }
+
+  /** Mark touchdown, landing roll and the first sustained stop. */
+  function detectLanding(context, approachIndex) {
+    if (approachIndex < 0) return;
+    const { fixes, heightAboveGround, addEvent } = context;
+    const lastHighIndex = fixes.findLastIndex(
+      (_fix, fixIndex) => heightAboveGround(fixIndex) > 35,
+    );
+    for (
+      let fixIndex = approachIndex + 1;
+      fixIndex < fixes.length - 1;
+      fixIndex++
+    ) {
+      const height = heightAboveGround(fixIndex);
+      if (
+        height === null ||
+        height >= 12 ||
+        groundSpeed(fixes, fixIndex) <= 2 ||
+        lastHighIndex >= fixIndex
+      )
+        continue;
+      addEvent("touchdown", "Possible touchdown", fixIndex, "low confidence");
+      if (fixIndex + 1 < fixes.length && groundSpeed(fixes, fixIndex + 1) > 2)
+        addEvent("landing_roll", "Landing ground roll", fixIndex + 1);
+      const stoppedIndex = fixes.findIndex(
+        (_fix, candidateIndex) =>
+          candidateIndex > fixIndex &&
+          groundSpeed(fixes, candidateIndex) < 2 &&
+          candidateIndex + 1 < fixes.length &&
+          groundSpeed(fixes, candidateIndex + 1) < 2,
+      );
+      if (stoppedIndex > fixIndex) {
+        addEvent("stop", "Stopped", stoppedIndex);
+      }
+      break;
+    }
+  }
+
+  /** Add pilot-marked events without deduplicating their labels. */
+  function addManualEvents(context, manualEvents) {
+    const { fixes, events } = context;
+    for (const markedEvent of Array.isArray(manualEvents) ? manualEvents : []) {
+      if (
+        !Number.isFinite(markedEvent?.t) ||
+        typeof markedEvent.label !== "string"
+      )
+        continue;
+      const matchingIndex = fixes.findIndex((fix) => fix.t >= markedEvent.t);
+      const fixIndex = matchingIndex < 0 ? fixes.length - 1 : matchingIndex;
       events.push({
-        type: mark.type || "manual",
-        label: mark.label.slice(0, 80),
-        t: mark.t,
-        index: at,
-        lat: fixes[at].lat,
-        lon: fixes[at].lon,
+        type: markedEvent.type || "manual",
+        label: markedEvent.label.slice(0, 80),
+        t: markedEvent.t,
+        index: fixIndex,
+        lat: fixes[fixIndex].lat,
+        lon: fixes[fixIndex].lon,
         confidence: "pilot marked",
       });
     }
-    return events.sort((a, b) => a.t - b.t);
   }
+
+  /**
+   * Estimate reviewable gliding phases from a calibrated GPS track.
+   * @param {PhaseFix[]} fixes - Chronological flight positions.
+   * @param {object} calibration - Confirmed field reference and launch type.
+   * @param {object[]} manualEvents - Pilot-marked observations.
+   * @returns {object[]} Chronological phase events with confidence labels.
+   * @warning All automatic labels are estimates, never certified events.
+   */
+  function analyze(fixes, calibration, manualEvents = []) {
+    if (!Array.isArray(fixes) || fixes.length === 0) return [];
+    const context = createAnalysisContext(fixes, calibration);
+    context.addEvent(
+      context.calibrated ? "ground_reference" : "track_start",
+      context.calibrated
+        ? "Ground reference confirmed"
+        : "Track start (no ground calibration)",
+      0,
+      context.calibrated ? "pilot confirmed" : "recorded",
+    );
+    const liftoffIndex = detectLaunch(context);
+    if (liftoffIndex >= 0) {
+      detectLaunchEnd(context, calibration, liftoffIndex);
+      detectThermalling(context, liftoffIndex);
+      detectFinalGlide(context, liftoffIndex);
+      const approachIndex = detectApproach(context, liftoffIndex);
+      detectLanding(context, approachIndex);
+    }
+    addManualEvents(context, manualEvents);
+    return context.events.sort(
+      (firstEvent, secondEvent) => firstEvent.t - secondEvent.t,
+    );
+  }
+
   return { analyze };
 })();
+
 if (typeof module !== "undefined") module.exports = phaseAnalysis;

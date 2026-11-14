@@ -75,6 +75,11 @@ function getErrorMessage(error: unknown): string {
 }
 const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL;
 const TERMS_URL = process.env.EXPO_PUBLIC_TERMS_URL;
+const RECORDING_PERMISSION_MESSAGE =
+  "Your position and altitude are stored on this phone while " +
+  "recording, including with the screen locked. Choose Allow While " +
+  "Using, then allow background location when prompted. Start before " +
+  "flight and stop after landing.";
 
 function Soartrace() {
   const [tab, setTab] = useState<"flight" | "library" | "account">("flight");
@@ -289,57 +294,66 @@ function Soartrace() {
     setSent(false);
     setCode("");
   }
-  function record() {
+  /** Start the native background recorder after consent. */
+  function beginRecording(replaceDraft: boolean): void {
+    void run("Starting recording", async () => {
+      const flightId = await startRecording(replaceDraft);
+      const recordedFlight = await readFlight(flightId);
+      if (recordedFlight) setFlight(recordedFlight);
+      setTab("flight");
+      setNotice(
+        "Recording on this phone. You can lock the screen. " +
+          "Avoid force-quitting the app.",
+      );
+    });
+  }
+
+  /** Confirm the location permission message before recording. */
+  function confirmRecording(replaceDraft: boolean): void {
+    Alert.alert("Record a flight", RECORDING_PERMISSION_MESSAGE, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Continue", onPress: () => beginRecording(replaceDraft) },
+    ]);
+  }
+
+  /** Offer to replay or replace an existing unsaved draft. */
+  function promptDraftReplacement(existingDraft: Flight): void {
+    Alert.alert(
+      "Keep your existing draft?",
+      uid
+        ? "You have one recoverable draft. Save it before replacing it."
+        : "You have one recoverable guest draft. " +
+          "Register and save it before replacing it.",
+      [
+        {
+          text: "Replay draft",
+          onPress: () => {
+            setFlight(existingDraft);
+            setTab("flight");
+          },
+        },
+        {
+          text: "Replace draft",
+          style: "destructive",
+          onPress: () => confirmRecording(true),
+        },
+        { text: "Cancel", style: "cancel" },
+      ],
+    );
+  }
+
+  /** Recover an active recording or prepare a new native flight. */
+  function record(): void {
     void run("Preparing recorder", async () => {
-      const old = await draft();
-      if (old?.state === "recording") {
-        setFlight(old);
+      const existingDraft = await draft();
+      if (existingDraft?.state === "recording") {
+        setFlight(existingDraft);
         setTab("flight");
-        return;
+      } else if (existingDraft) {
+        promptDraftReplacement(existingDraft);
+      } else {
+        confirmRecording(false);
       }
-      const go = (replace: boolean) =>
-        void run("Starting recording", async () => {
-          const id = await startRecording(replace);
-          const f = await readFlight(id);
-          if (f) setFlight(f);
-          setTab("flight");
-          setNotice(
-            "Recording on this phone. You can lock the screen. Avoid force-quitting the app.",
-          );
-        });
-      const permissionMessage =
-        "Your position and altitude are stored on this phone while recording, including with the screen locked. Choose Allow While Using, then allow background location when prompted. Start before flight and stop after landing.";
-      if (old) {
-        Alert.alert(
-          "Keep your existing draft?",
-          uid
-            ? "You have one recoverable draft. Save it before replacing it."
-            : "You have one recoverable guest draft. Register and save it before replacing it.",
-          [
-            {
-              text: "Replay draft",
-              onPress: () => {
-                setFlight(old);
-                setTab("flight");
-              },
-            },
-            {
-              text: "Replace draft",
-              style: "destructive",
-              onPress: () =>
-                Alert.alert("Record a flight", permissionMessage, [
-                  { text: "Cancel", style: "cancel" },
-                  { text: "Continue", onPress: () => go(true) },
-                ]),
-            },
-            { text: "Cancel", style: "cancel" },
-          ],
-        );
-      } else
-        Alert.alert("Record a flight", permissionMessage, [
-          { text: "Cancel", style: "cancel" },
-          { text: "Continue", onPress: () => go(false) },
-        ]);
     });
   }
   async function save() {
