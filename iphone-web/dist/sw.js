@@ -1,5 +1,5 @@
-const CACHE = "soartrace-web-v4";
-const SHELL = ["./", "./index.html", "./app.css", "./dialog.css", "./app.js", "./icon.png", "./manifest.webmanifest", "./vendor/maplibre-gl.js", "./vendor/maplibre-gl.css"];
+const CACHE = "soartrace-web-v5";
+const SHELL = ["./", "./index.html", "./app.css", "./dialog.css", "./gpx-import.js", "./app.js", "./icon.png", "./manifest.webmanifest", "./vendor/maplibre-gl.js", "./vendor/maplibre-gl.css"];
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();

@@ -109,14 +109,14 @@ function selectTab(tab){
   window.scrollTo({top:0,behavior:"instant"});
   if(tab==="flight"&&map)requestAnimationFrame(()=>map.resize());
 }
-function selectFlight(item){stopReplay();flight=item;replayMs=0;renderFlight();selectTab("flight");}
+function selectFlight(item){if(flight.state==="recording"){notify("Stop recording before opening another flight.");return;}stopReplay();flight=item;replayMs=0;renderFlight();selectTab("flight");}
 function renderFlight(){
   const isDemo=flight.demo,fixes=flight.fixes,total=stats(fixes);
   $("flight-eyebrow").textContent=isDemo?"EXPLORE A SAMPLE":flight.state==="recording"?"RECORDING NOW":"YOUR FLIGHT";
   $("flight-heading").textContent=isDemo?"See your flight unfold.":flight.state==="recording"?"Capture the moment.":"Relive the route.";
   $("flight-name").textContent=flight.name;
   $("flight-badge").textContent=isDemo?"SIMULATED":flight.state==="recording"?"LIVE":flight.saved?"SAVED":"DRAFT";
-  $("detail-heading").textContent=isDemo?"A free first flight":"Recording details";
+  $("detail-heading").textContent=isDemo?"A free first flight":flight.source==="gpx"?"Imported GPX flight":"Recording details";
   $("detail-body").textContent=isDemo?"This 18-minute synthetic flight lets you try replay without an account or GPS permission. Open the Home Screen app once online and let it load before using the sample offline.":`${fixes.length.toLocaleString()} fixes · ${total.segments} segments · ${total.knownAlt} altitude readings.`;
   $("replay-position").max=String(Math.max(1,total.seconds));
   $("replay-total").textContent=timeLabel(total.seconds);
@@ -138,6 +138,7 @@ function updateReplay(){
   $("stat-time").textContent=timeLabel(replayMs/1000);
   $("stat-alt").textContent=position.fix?.alt==null?"—":`${Math.round(position.fix.alt)} m`;
   $("stat-dist").textContent=`${(total.meters/1000).toFixed(1)} km`;
+  $("stat-alt-label").textContent=flight.source==="gpx"?"GPX ALTITUDE":"DEVICE ALTITUDE";
   $("replay-toggle").disabled=flight.fixes.length<2;
   updateMapCursor(position.fix,position.gap);
 }
@@ -298,14 +299,14 @@ function gpxFor(item){
   let segments="",open=false;
   item.fixes.forEach((p,i)=>{if(i===0||p.segmentStart||p.t-item.fixes[i-1].t>MAX_GAP_MS){if(open)segments+="</trkseg>";segments+="<trkseg>";open=true;}segments+=`<trkpt lat="${p.lat}" lon="${p.lon}">${p.alt===null?"":`<ele>${p.alt}</ele>`}<time>${new Date(p.t).toISOString()}</time></trkpt>`;});
   if(open)segments+="</trkseg>";
-  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Soartrace Web Preview" xmlns="http://www.topografix.com/GPX/1/1"><metadata><desc>Device altitude; not terrain clearance. ${item.demo?"SIMULATED FLIGHT.":""}</desc></metadata><trk><name>${xmlEscape(item.name)}</name>${segments}</trk></gpx>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Soartrace Web Preview" xmlns="http://www.topografix.com/GPX/1/1"><metadata><desc>${item.source==="gpx"?"Imported GPX altitude":"Device altitude"}; not terrain clearance. ${item.demo?"SIMULATED FLIGHT.":""}</desc></metadata><trk><name>${xmlEscape(item.name)}</name>${segments}</trk></gpx>`;
 }
 function csvFor(item){return ["time_utc,latitude,longitude,device_altitude_m,horizontal_accuracy_m,vertical_accuracy_m,ground_speed_m_s,segment_start",...item.fixes.map(p=>[new Date(p.t).toISOString(),p.lat,p.lon,p.alt??"",p.accuracy??"",p.altitudeAccuracy??"",p.groundSpeed??"",p.segmentStart?1:0].join(","))].join("\n");}
 function exportFlight(item,format){
   const name=safeName(item.name);
   if(format==="gpx")downloadFile(`${name}.gpx`,"application/gpx+xml",gpxFor(item));
   if(format==="csv")downloadFile(`${name}.csv`,"text/csv",csvFor(item));
-  if(format==="json")downloadFile(`${name}.json`,"application/json",JSON.stringify({schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:item.demo,altitudeReference:"device-reported",fixes:item.fixes},null,2));
+  if(format==="json")downloadFile(`${name}.json`,"application/json",JSON.stringify({schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:item.demo,altitudeReference:item.source==="gpx"?"imported-gpx":"device-reported",fixes:item.fixes},null,2));
   notify("Download started. Check Files or Safari Downloads on your iPhone.");
 }
 function chooseExport(item){
@@ -331,6 +332,18 @@ function renderLibrary(){
   }
 }
 
+async function importGpx(file){
+  if(!file)return;
+  if(flight.state==="recording")throw new Error("Stop the current recording before importing a flight.");
+  if(file.size>25*1024*1024)throw new Error("Choose a GPX file smaller than 25 MB.");
+  const imported=parseGpxFlight(await file.text(),file.name);
+  await putFlight(imported);
+  await loadLibrary();
+  $("gpx-import-status").textContent=`Imported ${imported.name} with ${imported.fixes.length.toLocaleString()} GPS points.`;
+  selectFlight(imported);
+  notify("GPX flight imported and saved on this iPhone.");
+}
+
 function setupEvents(){
   document.querySelectorAll(".tabbar button").forEach(button=>button.addEventListener("click",()=>selectTab(button.dataset.tab)));
   document.querySelectorAll(".view-button").forEach(button=>button.addEventListener("click",()=>{view=button.dataset.view;document.querySelectorAll(".view-button").forEach(b=>b.classList.toggle("active",b===button));renderMap();}));
@@ -342,6 +355,8 @@ function setupEvents(){
   $("record-stop").addEventListener("click",()=>void stopRecording().catch(error=>notify(`Could not stop: ${error.message}`)));
   $("record-save").addEventListener("click",()=>void saveRecording().catch(error=>notify(`Could not save: ${error.message}`)));
   $("record-download").addEventListener("click",()=>chooseExport(flight));
+  $("gpx-import-button").addEventListener("click",()=>$("gpx-file").click());
+  $("gpx-file").addEventListener("change",event=>{const file=event.target.files?.[0];event.target.value="";void importGpx(file).catch(error=>{$("gpx-import-status").textContent=error.message;notify(error.message);});});
   $("google-key-save").addEventListener("click",()=>{const key=$("google-key").value.trim();if(key.length<20){notify("Paste a valid demo key first.");return;}localStorage.setItem(GOOGLE_KEY_NAME,key);$("google-key").value="";notify("Key saved on this iPhone. Choose Satellite or Google 3D.");if(view==="satellite"||view==="google3d")renderMap();});
   $("google-key-clear").addEventListener("click",()=>{localStorage.removeItem(GOOGLE_KEY_NAME);$("google-key").value="";notify("Google key removed from this iPhone.");if(view==="satellite"||view==="google3d")renderMap();});
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&flight.state==="recording")pauseWebRecording("The web recorder paused when the app left the screen. Resume while it stays open.");});
