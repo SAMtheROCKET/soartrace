@@ -1,14 +1,92 @@
-.delete-button{margin-top:12px;background:transparent;border:0;color:#f1bb76;min-height:44px;padding:8px 2px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
-.dialog-backdrop{position:fixed;inset:0;z-index:110;background:#020e13ba;display:flex;align-items:center;justify-content:center;padding:20px}
-.dialog{width:min(100%,360px);border:1px solid #294b57;border-radius:22px;background:#102f3b;box-shadow:0 20px 50px #0008;padding:23px;display:grid;gap:10px}
-.dialog h2{font-size:20px;margin:0 0 7px}
-.dialog button{min-height:48px;border-radius:12px;border:1px solid #294b57;background:#1c4350;color:#f1f7f6;font-weight:700}
-.dialog button:first-of-type{background:#9ae9cb;color:#082a31}
-#map>gmp-map-3d{display:block;width:100%;height:100%}
-.preflight-dialog{max-height:calc(100dvh - 32px);overflow:auto}
-.preflight-dialog p{font-size:13px;line-height:1.45;color:#9eb9c3;margin:0 0 6px}
-.preflight-dialog label{display:grid;gap:6px;font-size:13px;color:#9eb9c3}
-.preflight-dialog input:not([type=checkbox]),.preflight-dialog select{height:46px;border:1px solid #294b57;border-radius:10px;background:#09232e;color:#f1f7f6;padding:0 10px}
-.preflight-dialog .check-line{display:flex;align-items:flex-start;gap:10px;margin:7px 0;color:#f1f7f6}
-.preflight-dialog .check-line input{width:22px;height:22px;flex:none}
-.preflight-dialog button:disabled{opacity:.45}
+.delete-button {
+  margin-top: 12px;
+  background: transparent;
+  border: 0;
+  color: #f1bb76;
+  min-height: 44px;
+  padding: 8px 2px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: #020e13ba;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.dialog {
+  width: min(100%, 360px);
+  border: 1px solid #294b57;
+  border-radius: 22px;
+  background: #102f3b;
+  box-shadow: 0 20px 50px #0008;
+  padding: 23px;
+  display: grid;
+  gap: 10px;
+}
+.dialog h2 {
+  font-size: 20px;
+  margin: 0 0 7px;
+}
+.dialog button {
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid #294b57;
+  background: #1c4350;
+  color: #f1f7f6;
+  font-weight: 700;
+}
+.dialog button:first-of-type {
+  background: #9ae9cb;
+  color: #082a31;
+}
+#map > gmp-map-3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.preflight-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.preflight-dialog p {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #9eb9c3;
+  margin: 0 0 6px;
+}
+.preflight-dialog label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: #9eb9c3;
+}
+.preflight-dialog input:not([type="checkbox"]),
+.preflight-dialog select {
+  height: 46px;
+  border: 1px solid #294b57;
+  border-radius: 10px;
+  background: #09232e;
+  color: #f1f7f6;
+  padding: 0 10px;
+}
+.preflight-dialog .check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 7px 0;
+  color: #f1f7f6;
+}
+.preflight-dialog .check-line input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.preflight-dialog button:disabled {
+  opacity: 0.45;
+}

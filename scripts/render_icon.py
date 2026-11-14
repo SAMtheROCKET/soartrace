@@ -1,125 +1,186 @@
-"""Render the Soartrace glider mark to app and web icon assets.
+"""Render Soartrace's SVG geometry as native and web icon assets.
 
-Requires Pillow and NumPy. The vector paths below also produce the editable SVG.
+Requires Pillow and NumPy. Run this script from any working directory.
 """
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from icon_geometry import (
+    BACKGROUND_COLOR_STR,
+    CANVAS_SIZE_INT,
+    GLIDER_POLYGONS_TUPLE,
+    MARK_COLOR_STR,
+    Point,
+    calculate_trail_point,
+    create_icon_svg,
+    rotate_glider_point,
+)
 
-ROOT = Path(__file__).resolve().parents[1]
-SIZE = 1024
-UPSCALE = 2
-BACKGROUND = "#081d27"
-MARK = "#f5faf7"
-GLIDER_CENTER = (560, 400)
-GLIDER_ANGLE = math.radians(27)
-
-# A high-aspect-ratio sailplane viewed from above, facing upper right.
-WING = [
-    (-356, -11), (-364, 3), (-358, 17), (-342, 23), (-250, 25),
-    (-120, 31), (-26, 42), (26, 42), (120, 31), (250, 25),
-    (342, 23), (358, 17), (364, 3), (356, -11), (235, -10),
-    (110, -8), (0, -12), (-110, -8), (-235, -10),
-]
-FUSELAGE = [
-    (0, -181), (-7, -165), (-13, -129), (-17, -48), (-14, 34),
-    (-10, 113), (-5, 167), (0, 185), (5, 167), (10, 113),
-    (14, 34), (17, -48), (13, -129), (7, -165),
-]
-TAILPLANE = [
-    (-110, 143), (-116, 151), (-111, 161), (-22, 163), (0, 171),
-    (22, 163), (111, 161), (116, 151), (110, 143), (22, 146),
-    (0, 144), (-22, 146),
-]
+PROJECT_ROOT_PATH = Path(__file__).resolve().parents[1]
+RASTER_UPSCALE_FACTOR_INT = 2
+TRAIL_SAMPLE_COUNT_INT = 600
+TRAIL_WIDTH_INT = 22
+TRAIL_MAX_OPACITY_FLOAT = 0.72
+ICON_OUTPUT_PATHS_TUPLE = (
+    "assets/icon.png",
+    "iphone-web/dist/icon.png",
+    "iphone-web/expo-host/assets/soartrace-icon.png",
+)
 
 
-def cubic(t: float) -> tuple[float, float]:
-    p0, p1, p2, p3 = (150, 836), (306, 850), (344, 669), (482, 562)
-    u = 1 - t
-    return (
-        u**3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t**3 * p3[0],
-        u**3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t**3 * p3[1],
+def scale_icon_point(
+    point_tuple: Point,
+    icon_scale_float: float,
+) -> tuple[int, int]:
+    """Scale a point around the center into raster pixels.
+
+    Args: point_tuple is in SVG space; icon_scale_float is the scale.
+    Returns: The horizontal and vertical raster coordinates.
+    Warning: Coordinates are not clipped to the image bounds.
+    """
+    canvas_center_float = CANVAS_SIZE_INT / 2
+    scaled_horizontal_int = round(
+        ((point_tuple[0] - canvas_center_float) * icon_scale_float
+         + canvas_center_float) * RASTER_UPSCALE_FACTOR_INT
     )
-
-
-def rotated(local: tuple[float, float]) -> tuple[float, float]:
-    x, y = local
-    c, s = math.cos(GLIDER_ANGLE), math.sin(GLIDER_ANGLE)
-    return (GLIDER_CENTER[0] + c * x - s * y, GLIDER_CENTER[1] + s * x + c * y)
-
-
-def scaled(point: tuple[float, float], scale: float) -> tuple[int, int]:
-    return (
-        round(((point[0] - SIZE / 2) * scale + SIZE / 2) * UPSCALE),
-        round(((point[1] - SIZE / 2) * scale + SIZE / 2) * UPSCALE),
+    scaled_vertical_int = round(
+        ((point_tuple[1] - canvas_center_float) * icon_scale_float
+         + canvas_center_float) * RASTER_UPSCALE_FACTOR_INT
     )
+    return scaled_horizontal_int, scaled_vertical_int
 
 
-def render(scale: float, solid_background: bool) -> Image.Image:
-    pixels = SIZE * UPSCALE
-    canvas = Image.new("RGBA", (pixels, pixels), BACKGROUND if solid_background else (0, 0, 0, 0))
-    trail_mask = Image.new("L", (pixels, pixels), 0)
-    draw_mask = ImageDraw.Draw(trail_mask)
-    points = [scaled(cubic(i / 600), scale) for i in range(601)]
-    width = round(22 * scale * UPSCALE)
-    draw_mask.line(points, fill=255, width=width, joint="curve")
-    radius = width // 2
-    for point in (points[0], points[-1]):
-        draw_mask.ellipse((point[0] - radius, point[1] - radius, point[0] + radius, point[1] + radius), fill=255)
+def create_trail_mask(icon_scale_float: float) -> Image.Image:
+    """Draw an opaque curved trail before applying its fade.
 
-    # Gradient opacity follows the trail direction. Its far end disappears completely.
-    start = np.array(points[0], dtype=np.float32)
-    end = np.array(points[-1], dtype=np.float32)
-    yy, xx = np.ogrid[:pixels, :pixels]
-    progress = ((xx - start[0]) * (end[0] - start[0]) + (yy - start[1]) * (end[1] - start[1])) / float(np.sum((end - start) ** 2))
-    alpha = (np.asarray(trail_mask, dtype=np.float32) * np.clip(progress, 0, 1) ** 1.4 * 0.72).astype(np.uint8)
-    trail = Image.new("RGBA", (pixels, pixels), MARK)
-    trail.putalpha(Image.fromarray(alpha, "L"))
-    canvas.alpha_composite(trail)
+    Args: icon_scale_float controls the icon's size on the canvas.
+    Returns: A grayscale mask at enlarged raster resolution.
+    Warning: Keep the sample count high enough for a smooth curve.
+    """
+    raster_size_int = CANVAS_SIZE_INT * RASTER_UPSCALE_FACTOR_INT
+    trail_mask_image = Image.new("L", (raster_size_int,) * 2, 0)
+    trail_draw_object = ImageDraw.Draw(trail_mask_image)
+    trail_points_list = [
+        scale_icon_point(
+            calculate_trail_point(sample_index_int / TRAIL_SAMPLE_COUNT_INT),
+            icon_scale_float,
+        )
+        for sample_index_int in range(TRAIL_SAMPLE_COUNT_INT + 1)
+    ]
+    trail_width_int = round(
+        TRAIL_WIDTH_INT * icon_scale_float * RASTER_UPSCALE_FACTOR_INT
+    )
+    trail_draw_object.line(
+        trail_points_list,
+        fill=255,
+        width=trail_width_int,
+        joint="curve",
+    )
+    trail_radius_int = trail_width_int // 2
+    for endpoint_tuple in (trail_points_list[0], trail_points_list[-1]):
+        trail_draw_object.ellipse(
+            (
+                endpoint_tuple[0] - trail_radius_int,
+                endpoint_tuple[1] - trail_radius_int,
+                endpoint_tuple[0] + trail_radius_int,
+                endpoint_tuple[1] + trail_radius_int,
+            ),
+            fill=255,
+        )
+    return trail_mask_image
 
-    shape = ImageDraw.Draw(canvas)
-    for polygon in (FUSELAGE, WING, TAILPLANE):
-        shape.polygon([scaled(rotated(point), scale) for point in polygon], fill=MARK)
-    return canvas.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+
+def create_trail_layer(icon_scale_float: float) -> Image.Image:
+    """Apply a transparent fade along the flight trail.
+
+    Args: icon_scale_float controls the icon's size on the canvas.
+    Returns: An RGBA trail layer at enlarged raster resolution.
+    Warning: Temporary NumPy arrays scale with the canvas area.
+    """
+    raster_size_int = CANVAS_SIZE_INT * RASTER_UPSCALE_FACTOR_INT
+    trail_mask_image = create_trail_mask(icon_scale_float)
+    start_array = np.array(
+        scale_icon_point(calculate_trail_point(0), icon_scale_float),
+        dtype=np.float32,
+    )
+    end_array = np.array(
+        scale_icon_point(calculate_trail_point(1), icon_scale_float),
+        dtype=np.float32,
+    )
+    row_grid_array, column_grid_array = np.ogrid[
+        :raster_size_int, :raster_size_int
+    ]
+    direction_array = end_array - start_array
+    progress_array = (
+        (column_grid_array - start_array[0]) * direction_array[0]
+        + (row_grid_array - start_array[1]) * direction_array[1]
+    ) / float(np.sum(direction_array**2))
+    opacity_array = (
+        np.asarray(trail_mask_image, dtype=np.float32)
+        * np.clip(progress_array, 0, 1) ** 1.4
+        * TRAIL_MAX_OPACITY_FLOAT
+    ).astype(np.uint8)
+    trail_image = Image.new("RGBA", (raster_size_int,) * 2, MARK_COLOR_STR)
+    trail_image.putalpha(Image.fromarray(opacity_array, "L"))
+    return trail_image
 
 
-def svg() -> str:
-    def points(polygon: list[tuple[int, int]]) -> str:
-        return " ".join(f"{x},{y}" for x, y in polygon)
+def render_icon(
+    icon_scale_float: float,
+    solid_background_bool: bool,
+) -> Image.Image:
+    """Render the glider and trail into an antialiased icon.
 
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
-  <title id="title">Soartrace soaring glider with a fading flight trail</title>
-  <defs><linearGradient id="trail-fade" gradientUnits="userSpaceOnUse" x1="150" y1="836" x2="482" y2="562">
-    <stop offset="0" stop-color="{MARK}" stop-opacity="0"/>
-    <stop offset="1" stop-color="{MARK}" stop-opacity=".72"/>
-  </linearGradient></defs>
-  <rect width="1024" height="1024" fill="{BACKGROUND}"/>
-  <path d="M150 836 C306 850 344 669 482 562" fill="none" stroke="url(#trail-fade)" stroke-width="22" stroke-linecap="round"/>
-  <g fill="{MARK}" transform="translate(560 400) rotate(27)">
-    <polygon points="{points(FUSELAGE)}"/>
-    <polygon points="{points(WING)}"/>
-    <polygon points="{points(TAILPLANE)}"/>
-  </g>
-</svg>
-'''
+    Args: icon_scale_float sets size; solid_background_bool adds navy.
+    Returns: A 1024-pixel RGBA icon.
+    Warning: Android adaptive foregrounds require transparency.
+    """
+    raster_size_int = CANVAS_SIZE_INT * RASTER_UPSCALE_FACTOR_INT
+    background_value = (
+        BACKGROUND_COLOR_STR if solid_background_bool else (0, 0, 0, 0)
+    )
+    canvas_image = Image.new("RGBA", (raster_size_int,) * 2, background_value)
+    canvas_image.alpha_composite(create_trail_layer(icon_scale_float))
+    shape_draw_object = ImageDraw.Draw(canvas_image)
+    for polygon_tuple in GLIDER_POLYGONS_TUPLE:
+        polygon_points_list = [
+            scale_icon_point(rotate_glider_point(point_tuple), icon_scale_float)
+            for point_tuple in polygon_tuple
+        ]
+        shape_draw_object.polygon(polygon_points_list, fill=MARK_COLOR_STR)
+    return canvas_image.resize(
+        (CANVAS_SIZE_INT,) * 2,
+        Image.Resampling.LANCZOS,
+    )
 
 
 def main() -> None:
-    (ROOT / "assets" / "soartrace-mark.svg").write_text(svg(), encoding="utf-8")
-    icon = render(scale=1, solid_background=True).convert("RGB")
-    for relative in (
-        "assets/icon.png",
-        "iphone-web/dist/icon.png",
-        "iphone-web/expo-host/assets/soartrace-icon.png",
-    ):
-        icon.save(ROOT / relative, "PNG", optimize=True)
-    render(scale=0.8, solid_background=False).save(ROOT / "assets/adaptive-icon.png", "PNG", optimize=True)
+    """Write the SVG and four PNG icons from the shared geometry.
+
+    Args: None.
+    Returns: None.
+    Warning: Existing generated icon assets are replaced.
+    """
+    svg_output_path = PROJECT_ROOT_PATH / "assets" / "soartrace-mark.svg"
+    svg_output_path.write_text(create_icon_svg(), encoding="utf-8")
+    solid_icon_image = render_icon(1.0, True).convert("RGB")
+    for relative_path_str in ICON_OUTPUT_PATHS_TUPLE:
+        solid_icon_image.save(
+            PROJECT_ROOT_PATH / relative_path_str,
+            "PNG",
+            optimize=True,
+        )
+    adaptive_icon_image = render_icon(0.8, False)
+    adaptive_icon_image.save(
+        PROJECT_ROOT_PATH / "assets" / "adaptive-icon.png",
+        "PNG",
+        optimize=True,
+    )
 
 
 if __name__ == "__main__":

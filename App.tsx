@@ -7,7 +7,6 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -63,69 +62,19 @@ import {
   syncPending,
 } from "./src/services/cloud";
 import { exportFlight, cleanupExports } from "./src/services/export";
+import { Button, Tag, Metric } from "./src/components/AppControls";
+import { APP_THEME, appStyles } from "./src/styles/appStyles";
 
-const theme = {
-  bg: "#081D27",
-  panel: "#112D38",
-  line: "#284550",
-  text: "#F1F6F4",
-  muted: "#9BB6C0",
-  green: "#96E9CA",
-  orange: "#EDBE7E",
-};
-function Button({
-  title,
-  onPress,
-  secondary = false,
-  disabled = false,
-  danger = false,
-}: {
-  title: string;
-  onPress: () => void;
-  secondary?: boolean;
-  disabled?: boolean;
-  danger?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        s.button,
-        secondary && s.secondary,
-        danger && { backgroundColor: "#512C32" },
-        disabled && { opacity: 0.4 },
-      ]}
-    >
-      <Text
-        style={[s.buttonText, (secondary || danger) && { color: theme.text }]}
-      >
-        {title}
-      </Text>
-    </Pressable>
-  );
-}
-function Tag({ children }: { children: React.ReactNode }) {
-  return <Text style={s.tag}>{children}</Text>;
-}
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={s.metric}>
-      <Text style={s.metricValue}>{value}</Text>
-      <Text style={s.caption}>{label}</Text>
-    </View>
-  );
-}
-function message(e: unknown) {
-  return e instanceof Error
-    ? e.message
-    : typeof e === "object" && e && "message" in e
-      ? String(e.message)
+/** Return a readable message for an unknown service failure. */
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : typeof error === "object" && error && "message" in error
+      ? String(error.message)
       : "Something went wrong. Please try again.";
 }
-const privacy = process.env.EXPO_PUBLIC_PRIVACY_URL;
-const terms = process.env.EXPO_PUBLIC_TERMS_URL;
+const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL;
+const TERMS_URL = process.env.EXPO_PUBLIC_TERMS_URL;
 
 function Soartrace() {
   const [tab, setTab] = useState<"flight" | "library" | "account">("flight");
@@ -188,7 +137,7 @@ function Soartrace() {
         "userCancelled" in e &&
         e.userCancelled
       ))
-        Alert.alert("Soartrace", message(e));
+        Alert.alert("Soartrace", getErrorMessage(e));
     } finally {
       actionRunning.current = false;
       setBusy(null);
@@ -207,7 +156,7 @@ function Soartrace() {
             setUser((current) => current ?? data.session?.user ?? null);
         }
       } catch (e) {
-        Alert.alert("Startup issue", message(e));
+        Alert.alert("Startup issue", getErrorMessage(e));
       } finally {
         if (mounted) setBooted(true);
       }
@@ -530,41 +479,43 @@ function Soartrace() {
   }
   if (!booted)
     return (
-      <SafeAreaView style={s.root}>
-        <View style={s.loading}>
-          <ActivityIndicator color={theme.green} />
-          <Text style={s.body}>Opening your flight log…</Text>
+      <SafeAreaView style={appStyles.root}>
+        <View style={appStyles.loading}>
+          <ActivityIndicator color={APP_THEME.green} />
+          <Text style={appStyles.body}>Opening your flight log…</Text>
         </View>
       </SafeAreaView>
     );
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={appStyles.root}>
       <StatusBar style="light" />
-      <View style={s.header}>
-        <View style={s.logo}>
-          <Text style={s.logoMark}>↗</Text>
+      <View style={appStyles.header}>
+        <View style={appStyles.logo}>
+          <Text style={appStyles.logoMark}>↗</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={s.brand}>soartrace</Text>
-          <Text style={s.eyebrow}>EVERY FLIGHT, ANOTHER PERSPECTIVE</Text>
+          <Text style={appStyles.brand}>soartrace</Text>
+          <Text style={appStyles.eyebrow}>
+            EVERY FLIGHT, ANOTHER PERSPECTIVE
+          </Text>
         </View>
         <Tag>{uid ? (pro ? "PRO" : "FREE") : "GUEST"}</Tag>
       </View>
       {busy && (
-        <View accessibilityLiveRegion="polite" style={s.busy}>
-          <ActivityIndicator size="small" color={theme.green} />
-          <Text style={s.body}>{busy}…</Text>
+        <View accessibilityLiveRegion="polite" style={appStyles.busy}>
+          <ActivityIndicator size="small" color={APP_THEME.green} />
+          <Text style={appStyles.body}>{busy}…</Text>
         </View>
       )}
       <ScrollView
-        contentContainerStyle={s.content}
+        contentContainerStyle={appStyles.content}
         keyboardShouldPersistTaps="handled"
       >
         {tab === "flight" && (
           <>
-            <View style={s.titleRow}>
+            <View style={appStyles.titleRow}>
               <View>
-                <Text style={s.eyebrow}>
+                <Text style={appStyles.eyebrow}>
                   {flight.demo
                     ? "EXPLORE A SAMPLE"
                     : live
@@ -573,15 +524,15 @@ function Soartrace() {
                         ? "PAUSED"
                         : "YOUR FLIGHT"}
                 </Text>
-                <Text style={s.title}>
+                <Text style={appStyles.title}>
                   {inProgress
                     ? "Capture the journey."
                     : "See your flight unfold."}
                 </Text>
               </View>
             </View>
-            <View style={s.row}>
-              <Text numberOfLines={1} style={[s.body, { flex: 1 }]}>
+            <View style={appStyles.row}>
+              <Text numberOfLines={1} style={[appStyles.body, { flex: 1 }]}>
                 {flight.name}
               </Text>
               <Tag>
@@ -594,11 +545,13 @@ function Soartrace() {
                     : "DRAFT"}
               </Tag>
             </View>
-            <View style={s.layerHeader}>
-              <Text style={s.eyebrow}>CHOOSE YOUR VIEW</Text>
-              <Text style={s.caption}>Drag the map to explore the route</Text>
+            <View style={appStyles.layerHeader}>
+              <Text style={appStyles.eyebrow}>CHOOSE YOUR VIEW</Text>
+              <Text style={appStyles.caption}>
+                Drag the map to explore the route
+              </Text>
             </View>
-            <View style={s.layerChoices}>
+            <View style={appStyles.layerChoices}>
               {(
                 [
                   ["terrain", "Free terrain"],
@@ -614,14 +567,14 @@ function Soartrace() {
                   accessibilityState={{ selected: tileView === value }}
                   onPress={() => setTileView(value)}
                   style={[
-                    s.layerChoice,
-                    tileView === value && s.layerChoiceSelected,
+                    appStyles.layerChoice,
+                    tileView === value && appStyles.layerChoiceSelected,
                   ]}
                 >
                   <Text
                     style={[
-                      s.layerChoiceText,
-                      tileView === value && s.layerChoiceTextSelected,
+                      appStyles.layerChoiceText,
+                      tileView === value && appStyles.layerChoiceTextSelected,
                     ]}
                   >
                     {label}
@@ -646,7 +599,7 @@ function Soartrace() {
                 view={tileView}
               />
             )}
-            <Text style={s.mapNote}>
+            <Text style={appStyles.mapNote}>
               {tileView === "track"
                 ? "Flight altitude above a reference grid. Available offline."
                 : tileView === "satellite"
@@ -655,7 +608,7 @@ function Soartrace() {
                     ? "Google 3D imagery shows the flight path at device-reported altitude. Coverage varies by location."
                     : "Map line shows the ground route; device altitude is shown below. Map tiles need internet."}
             </Text>
-            <View style={s.metrics}>
+            <View style={appStyles.metrics}>
               <Metric
                 label="ELAPSED"
                 value={timeLabel(
@@ -674,7 +627,7 @@ function Soartrace() {
               />
             </View>
             {!inProgress && (
-              <View style={s.card}>
+              <View style={appStyles.card}>
                 <Slider
                   accessibilityLabel="Replay time"
                   style={{ height: 38 }}
@@ -683,17 +636,21 @@ function Soartrace() {
                   value={position}
                   onSlidingStart={() => setPlaying(false)}
                   onValueChange={setPosition}
-                  minimumTrackTintColor={theme.green}
-                  maximumTrackTintColor={theme.line}
-                  thumbTintColor={theme.green}
+                  minimumTrackTintColor={APP_THEME.green}
+                  maximumTrackTintColor={APP_THEME.line}
+                  thumbTintColor={APP_THEME.green}
                 />
-                <View style={s.row}>
-                  <Text style={s.caption}>{timeLabel(position / 1000)}</Text>
-                  <Text style={[s.caption, { flex: 1, textAlign: "right" }]}>
+                <View style={appStyles.row}>
+                  <Text style={appStyles.caption}>
+                    {timeLabel(position / 1000)}
+                  </Text>
+                  <Text
+                    style={[appStyles.caption, { flex: 1, textAlign: "right" }]}
+                  >
                     {timeLabel(summary.seconds)}
                   </Text>
                 </View>
-                <View style={s.row}>
+                <View style={appStyles.row}>
                   <View style={{ flex: 1 }}>
                     <Button
                       title={playing ? "Pause replay" : "▶  Replay flight"}
@@ -705,19 +662,19 @@ function Soartrace() {
                     />
                   </View>
                   <Pressable
-                    style={s.speed}
+                    style={appStyles.speed}
                     accessibilityLabel="Replay speed"
                     onPress={() =>
                       setSpeed((v) => (v === 1 ? 8 : v === 8 ? 32 : 1))
                     }
                   >
-                    <Text style={s.body}>{speed}×</Text>
+                    <Text style={appStyles.body}>{speed}×</Text>
                   </Pressable>
                 </View>
               </View>
             )}
             {inProgress ? (
-              <View style={s.row}>
+              <View style={appStyles.row}>
                 <View style={{ flex: 1 }}>
                   <Button
                     title={live ? "Pause recording" : "Resume recording"}
@@ -770,7 +727,7 @@ function Soartrace() {
                   onPress={record}
                 />
                 {!flight.demo && (
-                  <View style={s.row}>
+                  <View style={appStyles.row}>
                     <View style={{ flex: 1 }}>
                       <Button
                         title={
@@ -804,22 +761,24 @@ function Soartrace() {
                 )}
               </>
             )}
-            {flight.error && <Text style={s.warning}>{flight.error}</Text>}
+            {flight.error && (
+              <Text style={appStyles.warning}>{flight.error}</Text>
+            )}
             {!!notice && (
               <Pressable onPress={() => setNotice("")}>
-                <Text style={s.notice}>{notice} ×</Text>
+                <Text style={appStyles.notice}>{notice} ×</Text>
               </Pressable>
             )}
-            <View style={s.card}>
-              <Text style={s.cardTitle}>
+            <View style={appStyles.card}>
+              <Text style={appStyles.cardTitle}>
                 {flight.demo ? "A free first flight" : "Recording details"}
               </Text>
-              <Text style={s.body}>
+              <Text style={appStyles.body}>
                 {flight.demo
                   ? "This 18-minute synthetic flight lets you try 3D replay without an account, GPS permission or an internet connection."
                   : `${flight.fixes.length.toLocaleString()} fixes · ${summary.segments} segments · ${summary.knownAlt} altitude readings. ${at.fix?.accuracy != null ? `Reported horizontal accuracy: ±${Math.round(at.fix.accuracy)} m.` : ""}`}
               </Text>
-              <Text style={s.small}>
+              <Text style={appStyles.small}>
                 The grid is a reference plane at the lowest known altitude, not
                 terrain. Orange marks indicate missing altitude. Gaps are not
                 interpolated. Orientation comes from the camera view; aircraft
@@ -834,25 +793,25 @@ function Soartrace() {
                 onPress={() => setFlight(demoFlight())}
               />
             )}
-            <Text style={s.foot}>
+            <Text style={appStyles.foot}>
               For post-flight review. Not a navigation or safety instrument.
             </Text>
           </>
         )}
         {tab === "library" && (
           <>
-            <Text style={s.eyebrow}>YOUR PRIVATE LOGBOOK</Text>
-            <Text style={s.title}>Flights worth keeping.</Text>
+            <Text style={appStyles.eyebrow}>YOUR PRIVATE LOGBOOK</Text>
+            <Text style={appStyles.title}>Flights worth keeping.</Text>
             {!uid ? (
-              <View style={s.card}>
-                <Text style={s.cardTitle}>
+              <View style={appStyles.card}>
+                <Text style={appStyles.cardTitle}>
                   Record first. Join when you’re ready.
                 </Text>
-                <Text style={s.body}>
+                <Text style={appStyles.body}>
                   Create an account to keep flights, download your data and sync
                   your private library between devices.
                 </Text>
-                <Text style={s.small}>
+                <Text style={appStyles.small}>
                   One guest draft stays on this phone until you replace or
                   discard it. Removing the app can remove that draft.
                 </Text>
@@ -863,9 +822,9 @@ function Soartrace() {
               </View>
             ) : (
               <>
-                <View style={s.card}>
-                  <View style={s.row}>
-                    <Text style={s.cardTitle}>
+                <View style={appStyles.card}>
+                  <View style={appStyles.row}>
+                    <Text style={appStyles.cardTitle}>
                       {pro ? "Pro library" : "Free library"}
                     </Text>
                     <Tag>
@@ -875,7 +834,7 @@ function Soartrace() {
                         : (status?.freeLimit ?? DEFAULT_FREE_LIMIT)}
                     </Tag>
                   </View>
-                  <Text style={s.body}>
+                  <Text style={appStyles.body}>
                     {flights.filter((f) => f.pendingSync).length} pending sync ·
                     Downloads stay available after a subscription ends.
                   </Text>
@@ -896,23 +855,27 @@ function Soartrace() {
                   {!pro && <Button title="Explore Pro" onPress={openPaywall} />}
                 </View>
                 {flights.length === 0 && (
-                  <Text style={s.body}>
+                  <Text style={appStyles.body}>
                     No saved flights yet. Record a flight, stop it, then choose
                     Save flight.
                   </Text>
                 )}
                 {flights.map((f) => (
-                  <View key={f.id} style={s.card}>
-                    <View style={s.row}>
-                      <Text style={[s.cardTitle, { flex: 1 }]}>{f.name}</Text>
+                  <View key={f.id} style={appStyles.card}>
+                    <View style={appStyles.row}>
+                      <Text style={[appStyles.cardTitle, { flex: 1 }]}>
+                        {f.name}
+                      </Text>
                       <Tag>{f.pendingSync ? "PENDING" : "SYNCED"}</Tag>
                     </View>
-                    <Text style={s.caption}>
+                    <Text style={appStyles.caption}>
                       {new Date(f.createdAt).toLocaleString()} ·{" "}
                       {timeLabel(f.durationSeconds)} · {f.fixCount} fixes
                     </Text>
-                    {f.error && <Text style={s.warning}>{f.error}</Text>}
-                    <View style={s.row}>
+                    {f.error && (
+                      <Text style={appStyles.warning}>{f.error}</Text>
+                    )}
+                    <View style={appStyles.row}>
                       <View style={{ flex: 1 }}>
                         <Button
                           title="Replay"
@@ -931,9 +894,9 @@ function Soartrace() {
                       <Pressable
                         accessibilityLabel={`Delete ${f.name}`}
                         onPress={() => removeSaved(f)}
-                        style={s.deleteButton}
+                        style={appStyles.deleteButton}
                       >
-                        <Text style={s.warning}>Delete</Text>
+                        <Text style={appStyles.warning}>Delete</Text>
                       </Pressable>
                     </View>
                   </View>
@@ -944,23 +907,23 @@ function Soartrace() {
         )}
         {tab === "account" && (
           <>
-            <Text style={s.eyebrow}>MADE FOR YOUR NEXT FLIGHT</Text>
-            <Text style={s.title}>
+            <Text style={appStyles.eyebrow}>MADE FOR YOUR NEXT FLIGHT</Text>
+            <Text style={appStyles.title}>
               {uid ? "Your account." : "Fly now. Join later."}
             </Text>
-            <View style={s.card}>
-              <Text style={s.cardTitle}>
+            <View style={appStyles.card}>
+              <Text style={appStyles.cardTitle}>
                 {uid
                   ? user?.user_metadata?.display_name ||
                     "Your private flight library"
                   : "No account needed to begin"}
               </Text>
-              <Text style={s.body}>
+              <Text style={appStyles.body}>
                 {uid
                   ? user?.email
                   : "Record and replay for free. Register to keep and download flights."}
               </Text>
-              <Text style={s.small}>
+              <Text style={appStyles.small}>
                 We ask for your email to secure and recover your account. Your
                 display name is optional. No advertising trackers are included.
               </Text>
@@ -971,14 +934,14 @@ function Soartrace() {
                 />
               )}
             </View>
-            <View style={s.card}>
-              <Text style={s.cardTitle}>A plan for every stage</Text>
-              <Text style={s.body}>
+            <View style={appStyles.card}>
+              <Text style={appStyles.cardTitle}>A plan for every stage</Text>
+              <Text style={appStyles.body}>
                 Guest · recording and immediate replay{`\n`}Free account ·{" "}
                 {status?.freeLimit ?? 3} saved-flight slots, exports and sync
                 {`\n`}Pro · {status?.proLimit ?? 1000} saved-flight slots
               </Text>
-              <Text style={s.small}>
+              <Text style={appStyles.small}>
                 Recording and downloaded replays work offline. Registration,
                 cloud sync and purchases need a connection. Saving capacity is
                 checked by the server; existing flights remain accessible when a
@@ -1013,27 +976,27 @@ function Soartrace() {
               )}
             </View>
             {!backendReady && (
-              <Text style={s.warning}>
+              <Text style={appStyles.warning}>
                 Development build: guest mode is ready. The owner must configure
                 the account service before registration can work.
               </Text>
             )}
             {!billingReady && (
-              <Text style={s.small}>
+              <Text style={appStyles.small}>
                 Store subscriptions are not configured in this build. No
                 subscription can be purchased yet.
               </Text>
             )}
-            <View style={s.card}>
+            <View style={appStyles.card}>
               <Button
                 title="Privacy policy"
                 secondary
-                onPress={() => openURL(privacy)}
+                onPress={() => openURL(PRIVACY_URL)}
               />
               <Button
                 title="Terms of use"
                 secondary
-                onPress={() => openURL(terms)}
+                onPress={() => openURL(TERMS_URL)}
               />
               {uid && (
                 <>
@@ -1046,25 +1009,25 @@ function Soartrace() {
                 </>
               )}
             </View>
-            <Text style={s.foot}>
+            <Text style={appStyles.foot}>
               Soartrace 0.1 · Native iOS & Android prototype
             </Text>
           </>
         )}
       </ScrollView>
-      <View style={s.nav}>
+      <View style={appStyles.nav}>
         {(["flight", "library", "account"] as const).map((t) => (
           <Pressable
             key={t}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === t }}
-            style={s.navItem}
+            style={appStyles.navItem}
             onPress={() => setTab(t)}
           >
-            <Text style={[s.navIcon, tab === t && s.selected]}>
+            <Text style={[appStyles.navIcon, tab === t && appStyles.selected]}>
               {t === "flight" ? "↗" : t === "library" ? "▤" : "○"}
             </Text>
-            <Text style={[s.navLabel, tab === t && s.selected]}>
+            <Text style={[appStyles.navLabel, tab === t && appStyles.selected]}>
               {t === "flight"
                 ? "Flight"
                 : t === "library"
@@ -1080,28 +1043,28 @@ function Soartrace() {
         onRequestClose={() => setAuthOpen(false)}
         presentationStyle="pageSheet"
       >
-        <SafeAreaView style={s.root}>
+        <SafeAreaView style={appStyles.root}>
           <ScrollView
-            contentContainerStyle={s.content}
+            contentContainerStyle={appStyles.content}
             keyboardShouldPersistTaps="handled"
           >
             <Pressable onPress={() => setAuthOpen(false)}>
-              <Text style={s.link}>Close</Text>
+              <Text style={appStyles.link}>Close</Text>
             </Pressable>
-            <Text style={s.eyebrow}>A HOME FOR YOUR FLIGHTS</Text>
-            <Text style={s.title}>
+            <Text style={appStyles.eyebrow}>A HOME FOR YOUR FLIGHTS</Text>
+            <Text style={appStyles.title}>
               {sent ? "Check your email." : "Keep the journey."}
             </Text>
-            <Text style={s.body}>
+            <Text style={appStyles.body}>
               We’ll email a sign-in link. Your route is uploaded only when you
               choose to save it.
             </Text>
             {!sent ? (
               <>
-                <Text style={s.caption}>EMAIL ADDRESS</Text>
+                <Text style={appStyles.caption}>EMAIL ADDRESS</Text>
                 <TextInput
                   accessibilityLabel="Email address"
-                  style={s.input}
+                  style={appStyles.input}
                   autoCapitalize="none"
                   autoComplete="email"
                   keyboardType="email-address"
@@ -1110,10 +1073,10 @@ function Soartrace() {
                   placeholder="you@example.com"
                   placeholderTextColor="#7798A5"
                 />
-                <Text style={s.caption}>DISPLAY NAME · OPTIONAL</Text>
+                <Text style={appStyles.caption}>DISPLAY NAME · OPTIONAL</Text>
                 <TextInput
                   accessibilityLabel="Optional display name"
-                  style={s.input}
+                  style={appStyles.input}
                   value={name}
                   onChangeText={setName}
                   maxLength={60}
@@ -1133,13 +1096,13 @@ function Soartrace() {
               </>
             ) : (
               <>
-                <Text style={s.body}>
+                <Text style={appStyles.body}>
                   Open the sign-in link sent to {email.trim()} on this device.
                   If your email contains a code instead, enter it below.
                 </Text>
                 <TextInput
                   accessibilityLabel="Email verification code"
-                  style={s.input}
+                  style={appStyles.input}
                   autoComplete="one-time-code"
                   keyboardType="number-pad"
                   value={code}
@@ -1177,24 +1140,24 @@ function Soartrace() {
               </>
             )}
             {!backendReady && (
-              <Text style={s.warning}>
+              <Text style={appStyles.warning}>
                 The owner needs to connect the Supabase project before account
                 creation is available.
               </Text>
             )}
-            <Text style={s.small}>
+            <Text style={appStyles.small}>
               Only account-related details are required. Read the privacy policy
               and terms before continuing.
             </Text>
             <Button
               title="Privacy policy"
               secondary
-              onPress={() => openURL(privacy)}
+              onPress={() => openURL(PRIVACY_URL)}
             />
             <Button
               title="Terms of use"
               secondary
-              onPress={() => openURL(terms)}
+              onPress={() => openURL(TERMS_URL)}
             />
           </ScrollView>
         </SafeAreaView>
@@ -1205,29 +1168,31 @@ function Soartrace() {
         onRequestClose={() => setPayOpen(false)}
         presentationStyle="pageSheet"
       >
-        <SafeAreaView style={s.root}>
-          <ScrollView contentContainerStyle={s.content}>
+        <SafeAreaView style={appStyles.root}>
+          <ScrollView contentContainerStyle={appStyles.content}>
             <Pressable onPress={() => setPayOpen(false)}>
-              <Text style={s.link}>Close</Text>
+              <Text style={appStyles.link}>Close</Text>
             </Pressable>
             <Tag>SOARTRACE PRO</Tag>
-            <Text style={s.title}>More room to soar.</Text>
-            <Text style={s.body}>
+            <Text style={appStyles.title}>More room to soar.</Text>
+            <Text style={appStyles.body}>
               Keep up to {status?.proLimit ?? 1000} flights in your private
               cloud library. Replay downloaded flights offline. Existing flights
               and exports stay accessible if your plan expires.
             </Text>
             {products.length === 0 && (
-              <Text style={s.warning}>
+              <Text style={appStyles.warning}>
                 No subscription offering is available from the store yet.
               </Text>
             )}
             {products.map((p) => (
-              <View key={p.identifier} style={s.card}>
-                <Text style={s.cardTitle}>{p.product.title}</Text>
-                <Text style={s.body}>{p.product.description}</Text>
-                <Text style={s.metricValue}>{p.product.priceString}</Text>
-                <Text style={s.small}>
+              <View key={p.identifier} style={appStyles.card}>
+                <Text style={appStyles.cardTitle}>{p.product.title}</Text>
+                <Text style={appStyles.body}>{p.product.description}</Text>
+                <Text style={appStyles.metricValue}>
+                  {p.product.priceString}
+                </Text>
+                <Text style={appStyles.small}>
                   Billing period:{" "}
                   {(
                     {
@@ -1257,7 +1222,7 @@ function Soartrace() {
                 />
               </View>
             ))}
-            <Text style={s.small}>
+            <Text style={appStyles.small}>
               Recurring subscription. Payment is charged through your App Store
               or Google Play account after confirmation. It renews automatically
               unless cancelled through the store. Deleting your Soartrace
@@ -1279,12 +1244,12 @@ function Soartrace() {
             <Button
               title="Privacy policy"
               secondary
-              onPress={() => openURL(privacy)}
+              onPress={() => openURL(PRIVACY_URL)}
             />
             <Button
               title="Terms of use"
               secondary
-              onPress={() => openURL(terms)}
+              onPress={() => openURL(TERMS_URL)}
             />
           </ScrollView>
         </SafeAreaView>
@@ -1299,190 +1264,3 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.bg },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
-  header: {
-    paddingHorizontal: 22,
-    paddingVertical: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderBottomColor: theme.line,
-    borderBottomWidth: 1,
-  },
-  logo: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: theme.green,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  logoMark: { fontSize: 25, color: theme.bg, fontWeight: "700" },
-  brand: {
-    color: theme.text,
-    fontSize: 23,
-    fontWeight: "800",
-    letterSpacing: -1,
-  },
-  eyebrow: {
-    color: theme.muted,
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 1.6,
-  },
-  content: {
-    padding: 20,
-    gap: 16,
-    paddingBottom: 32,
-    maxWidth: 700,
-    width: "100%",
-    alignSelf: "center",
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  title: {
-    color: theme.text,
-    fontSize: 29,
-    fontWeight: "700",
-    letterSpacing: -0.8,
-    lineHeight: 35,
-  },
-  row: { flexDirection: "row", gap: 10, alignItems: "center" },
-  layerHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  layerChoices: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  layerChoice: {
-    width: "31.8%",
-    minHeight: 38,
-    borderRadius: 10,
-    backgroundColor: "#15333F",
-    borderWidth: 1,
-    borderColor: theme.line,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 5,
-  },
-  layerChoiceSelected: { backgroundColor: "#234C4C", borderColor: theme.green },
-  layerChoiceText: {
-    color: theme.muted,
-    fontSize: 11,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  layerChoiceTextSelected: { color: theme.green },
-  mapNote: { color: theme.muted, fontSize: 11, lineHeight: 16, marginTop: -6 },
-  tag: {
-    color: theme.green,
-    backgroundColor: "#173C43",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 1,
-    overflow: "hidden",
-    alignSelf: "flex-start",
-  },
-  body: { color: theme.muted, fontSize: 14, lineHeight: 22 },
-  caption: {
-    color: theme.muted,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    lineHeight: 17,
-  },
-  small: { color: theme.muted, fontSize: 12, lineHeight: 19 },
-  metrics: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 8,
-    paddingVertical: 2,
-  },
-  metric: { flex: 1, gap: 7 },
-  metricValue: { color: theme.text, fontSize: 24, fontWeight: "600" },
-  card: {
-    backgroundColor: theme.panel,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: theme.line,
-    padding: 18,
-    gap: 13,
-  },
-  cardTitle: { color: theme.text, fontSize: 17, fontWeight: "600" },
-  button: {
-    backgroundColor: theme.green,
-    borderRadius: 14,
-    minHeight: 50,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-  },
-  secondary: {
-    backgroundColor: "#1C3C48",
-    borderColor: "#34515C",
-    borderWidth: 1,
-  },
-  buttonText: {
-    color: theme.bg,
-    fontWeight: "700",
-    fontSize: 14,
-    textAlign: "center",
-  },
-  speed: {
-    minWidth: 64,
-    minHeight: 50,
-    borderRadius: 14,
-    backgroundColor: "#244550",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  warning: { color: theme.orange, fontSize: 12, lineHeight: 20 },
-  notice: {
-    color: theme.green,
-    fontSize: 12,
-    lineHeight: 20,
-    backgroundColor: "#143A3D",
-    padding: 14,
-    borderRadius: 12,
-  },
-  foot: { color: "#7897A4", fontSize: 11, textAlign: "center", lineHeight: 17 },
-  nav: {
-    flexDirection: "row",
-    borderTopWidth: 1,
-    borderColor: theme.line,
-    paddingTop: 10,
-    paddingBottom: 5,
-  },
-  navItem: { flex: 1, alignItems: "center", gap: 3, minHeight: 50 },
-  navIcon: { fontSize: 23, color: theme.muted },
-  navLabel: { fontSize: 11, color: theme.muted },
-  selected: { color: theme.green },
-  busy: {
-    padding: 10,
-    flexDirection: "row",
-    gap: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#12333D",
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: theme.line,
-    borderRadius: 12,
-    padding: 16,
-    fontSize: 17,
-    color: theme.text,
-    backgroundColor: theme.panel,
-  },
-  link: { color: theme.green, fontSize: 16, paddingVertical: 10 },
-  deleteButton: { padding: 15, minHeight: 50 },
-});
