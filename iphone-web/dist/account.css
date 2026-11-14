@@ -9,3 +9,6 @@
 .member-row strong,.member-row small{display:block;overflow-wrap:anywhere}
 .member-row small{color:var(--muted);margin:5px 0}
 .member-row button{min-height:40px;margin-top:8px}
+#google-sign-in{width:100%;min-height:50px;margin-top:10px}
+.legacy-sign-in{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+.legacy-sign-in summary{color:var(--mint);cursor:pointer;font-weight:700}

@@ -395,6 +395,7 @@ async function onAccountChanged(){
   const changed=loadedAccountId!==owner;
   loadedAccountId=owner;
   await loadLibrary();
+  if(changed&&owner&&!account.state.profile)selectTab("account");
   if(changed&&owner){await pullCloudFlights();await syncPendingFlights();}
 }
 
@@ -405,12 +406,14 @@ function renderAccount(){
   $("admin-area").classList.toggle("hidden",!isAdmin);
   $("account-delete").classList.toggle("hidden",isAdmin);
   $("header-badge").textContent=user?"SIGNED IN":"WEB PREVIEW";
+  $("google-sign-in").disabled=!account.state.googleEnabled;
+  $("registration-availability").textContent=!account.state.googleChecked?"Checking whether Google sign-in is ready. Guest replay is open to everyone.":account.state.googleEnabled?"Google sign-in is ready. Your Google email is verified; complete your profile after signing in.":"Google sign-in is being configured. Guest replay is open to everyone in the meantime.";
   if(!user)return;
   $("account-greeting").textContent=profile?`Hello, ${profile.full_name}`:"Complete your profile";
   const premium=status?.pro_until&&Date.parse(status.pro_until)>Date.now();
   $("account-plan").textContent=premium?`Premium access until ${new Date(status.pro_until).toLocaleDateString()}. ${status.count} of ${status.pro_limit} cloud flights used.`:`Free account: ${status?.count??0} of ${status?.free_limit??3} cloud flights used.`;
   $("account-profile-note").textContent=profile?`Registered as ${profile.email}. Your flight history belongs to this account.`:"Save your name and country to activate cloud flight history.";
-  $("profile-name").value=profile?.full_name||"";
+  $("profile-name").value=profile?.full_name||user.user_metadata?.full_name?.slice(0,80)||user.user_metadata?.name?.slice(0,80)||"";
   $("profile-country").value=profile?.country||"";
   $("profile-phone").value=profile?.phone||"";
   $("premium-area").classList.toggle("hidden",!!premium||isAdmin);
@@ -435,7 +438,7 @@ async function renderAdmin(){
 
 function setupEvents(){
   document.querySelectorAll(".tabbar button").forEach(button=>button.addEventListener("click",()=>selectTab(button.dataset.tab)));
-  $("account-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Creating account…";void account.register({email:$("account-email").value,full_name:$("account-name").value,country:$("account-country").value,phone:$("account-phone").value,password:$("account-password").value}).then(()=>{$("account-status").textContent="Check your email for the confirmation link. After confirming, sign in here with your password.";}).catch(error=>$("account-status").textContent=error.message);});
+  $("google-sign-in").addEventListener("click",()=>{$("account-status").textContent="Opening Google sign-in…";void account.signInWithGoogle().catch(error=>$("account-status").textContent=error.message);});
   $("account-login-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Signing in…";void account.signIn($("login-email").value,$("login-password").value).then(()=>{$("account-status").textContent="Signed in. Your history is ready.";selectTab("library");}).catch(error=>$("account-status").textContent=error.message);});
   $("account-email-link").addEventListener("click",()=>void account.sendLink($("login-email").value).then(()=>$("account-status").textContent="Check your email for the sign-in link. Open it in Safari, then set a password in Account.").catch(error=>$("account-status").textContent=error.message));
   $("account-profile-form").addEventListener("submit",event=>{event.preventDefault();void account.saveProfile({full_name:$("profile-name").value,country:$("profile-country").value,phone:$("profile-phone").value}).then(()=>{$("account-status").textContent="Profile saved.";void syncPendingFlights();}).catch(error=>$("account-status").textContent=error.message);});

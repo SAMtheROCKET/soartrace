@@ -5,7 +5,7 @@ const account = (() => {
   const client = config.url?.startsWith("https://") && config.key?.startsWith("sb_publishable_") && window.supabase
     ? window.supabase.createClient(config.url, config.key, {auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
     : null;
-  const state = {user:null, profile:null, status:null, request:null, isAdmin:false, online:!!client};
+  const state = {user:null, profile:null, status:null, request:null, isAdmin:false, googleEnabled:false, googleChecked:false};
   let onChange = () => {};
 
   function requiredClient(){if(!client)throw new Error("Accounts are not configured on this preview.");return client;}
@@ -46,7 +46,22 @@ const account = (() => {
   async function init(callback){
     onChange=callback;
     if(client)client.auth.onAuthStateChange(() => setTimeout(() => void refresh().catch(error=>console.warn("Account refresh failed",error)),0));
-    await refresh();
+    await Promise.all([refresh(),checkGoogleAvailability()]);
+  }
+  async function checkGoogleAvailability(){
+    if(!client){state.googleChecked=true;onChange();return false;}
+    try{
+      const response=await fetch(`${config.url}/auth/v1/settings`,{headers:{apikey:config.key}});
+      if(!response.ok)throw new Error("Could not check sign-in settings.");
+      const settings=await response.json();
+      state.googleEnabled=settings.external?.google===true;
+    }catch(error){state.googleEnabled=false;console.warn("Google sign-in availability check failed",error);}
+    state.googleChecked=true;onChange();return state.googleEnabled;
+  }
+  async function signInWithGoogle(){
+    if(!(await checkGoogleAvailability()))throw new Error("Google sign-in is still being configured. Try again later.");
+    const {error}=await requiredClient().auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+window.location.pathname}});
+    check(error);
   }
   function registrationValues(values){
     const email=values.email.trim().toLowerCase(),full_name=values.full_name.trim(),country=values.country.trim(),phone=values.phone.trim()||null;
@@ -121,5 +136,5 @@ const account = (() => {
     const {error:requestError}=await client.from("access_requests").update({status,decided_at:new Date().toISOString(),decided_by:state.user.id}).eq("owner_id",ownerId);
     check(requestError);await refresh();
   }
-  return {state,init,refresh,register,signIn,sendLink,setPassword,saveProfile,signOut,deleteAccount,saveFlight,cloudFlights,deleteFlight,requestPremium,adminDirectory,setPremium};
+  return {state,init,refresh,checkGoogleAvailability,signInWithGoogle,register,signIn,sendLink,setPassword,saveProfile,signOut,deleteAccount,saveFlight,cloudFlights,deleteFlight,requestPremium,adminDirectory,setPremium};
 })();
