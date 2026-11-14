@@ -14,7 +14,11 @@
     <link rel="stylesheet" href="./vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./dialog.css" />
+    <link rel="stylesheet" href="./account.css" />
     <script src="./vendor/maplibre-gl.js" defer></script>
+    <script src="./vendor/supabase.js" defer></script>
+    <script src="./supabase-config.js" defer></script>
+    <script src="./account.js" defer></script>
     <script src="./gpx-import.js" defer></script>
     <script src="./app.js" defer></script>
     <title>Soartrace</title>
@@ -77,21 +81,52 @@
 
         <section id="library-screen" class="screen" aria-label="Library">
           <div class="eyebrow">ON THIS IPHONE</div><h1>Flights worth keeping.</h1>
-          <div class="card library-intro"><h2>Local library <span class="count" id="library-count">0</span></h2><p>Flights in this web app stay on this iPhone. Download a copy to Files for backup. This preview does not sync with your Soartrace account.</p></div>
+          <div class="card library-intro"><h2>Flight history <span class="count" id="library-count">0</span></h2><p id="library-intro-text">Guest flights stay only on this device and disappear after one complete replay. Create an account to keep a private cloud history.</p></div>
           <div class="card"><h2>Record with the screen off</h2><p>Use a native iPhone GPX recorder, such as <a href="https://apps.apple.com/us/app/open-gpx-tracker/id984503772" target="_blank" rel="noopener noreferrer">Open GPX Tracker</a>. Start recording, wait for a GPS fix, then lock your iPhone or switch apps. After the flight, export its GPX file to Files and import it here to replay in Soartrace. Test a short locked recording on the ground first.</p><div class="button-row"><button class="secondary" id="gpx-import-button">Import GPX flight</button><input class="hidden" id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" aria-label="Choose GPX flight file" /></div><p class="muted" id="gpx-import-status" role="status"></p></div>
           <div id="library-list"></div>
+        </section>
+
+        <section id="account-screen" class="screen" aria-label="Account">
+          <div class="eyebrow">YOUR FLIGHTS</div><h1>Keep your flight history.</h1>
+          <div class="card" id="account-guest">
+            <h2>Create an account</h2><p>Anyone with the link can try a guest flight; it disappears after one complete replay. Register to keep flight logs in your private cloud history. The free account holds three flights; selected members can request premium access at no charge.</p>
+            <form id="account-form" class="account-form">
+              <label>Email<input id="account-email" type="email" autocomplete="email" required /></label>
+              <label>Name<input id="account-name" type="text" autocomplete="name" maxlength="80" required /></label>
+              <label>Country<input id="account-country" type="text" autocomplete="country-name" maxlength="80" required /></label>
+              <label>Phone number <span class="muted">(optional)</span><input id="account-phone" type="tel" autocomplete="tel" maxlength="25" /></label>
+              <label>Password<input id="account-password" type="password" autocomplete="new-password" minlength="8" required /></label>
+              <button class="primary" type="submit">Create free account</button>
+            </form>
+            <p class="muted" id="registration-availability">Account registration is in owner testing. Supabase currently sends confirmation email only to project team addresses. Guest replay is open to everyone.</p>
+            <p class="muted">Your name, country, optional phone number and saved flights are stored in Supabase. The club owner can see registration details and approval requests and administer project data. In the app, members can access only their own flight tracks. You can delete your account and cloud history.</p>
+            <h2 class="account-subheading">Already registered?</h2>
+            <form id="account-login-form" class="account-form"><label>Email<input id="login-email" type="email" autocomplete="email" required /></label><label>Password<input id="login-password" type="password" autocomplete="current-password" required /></label><button class="secondary" type="submit">Sign in</button></form>
+            <p class="muted">Used an email link before and have no password? Enter your email above and tap the button below. Open the link in Safari, then set a password in Account.</p><button class="text-button" id="account-email-link">Email me a sign-in link</button>
+          </div>
+          <div class="card hidden" id="account-signed">
+            <h2 id="account-greeting">Your account</h2><p id="account-plan"></p>
+            <div class="button-row"><button class="secondary" id="account-refresh">Refresh history</button><button class="text-button" id="account-sign-out">Sign out</button></div>
+            <p id="account-profile-note" class="muted"></p>
+            <form id="account-profile-form" class="account-form"><label>Name<input id="profile-name" type="text" autocomplete="name" maxlength="80" required /></label><label>Country<input id="profile-country" type="text" autocomplete="country-name" maxlength="80" required /></label><label>Phone number <span class="muted">(optional)</span><input id="profile-phone" type="tel" autocomplete="tel" maxlength="25" /></label><button class="secondary" type="submit">Save profile</button></form>
+            <form id="account-password-form" class="account-form"><label>Set or change password<input id="profile-password" type="password" autocomplete="new-password" minlength="8" required /></label><button class="secondary" type="submit">Save password</button></form>
+            <div id="premium-area"><button class="secondary" id="premium-request">Request free premium access</button><p class="muted" id="premium-status"></p></div>
+            <button class="delete-button" id="account-delete">Delete account and cloud history</button>
+          </div>
+          <div class="card hidden" id="admin-area"><h2>Member approvals</h2><p>Approving a member grants one year of premium access at no charge. You can revoke it here.</p><div id="admin-list"></div></div>
+          <p class="record-status" id="account-status" role="status"></p>
         </section>
 
         <section id="info-screen" class="screen" aria-label="About and setup">
           <div class="eyebrow">YOUR IPHONE PREVIEW</div><h1>Soartrace in one tap.</h1>
           <div class="card install-card"><h2>Add to Home Screen</h2><ol><li>Open this page in <strong>Safari</strong>.</li><li>Tap the <strong>Page Menu</strong>, then <strong>Share</strong> <span aria-hidden="true">↗</span>. Some Safari layouts show Share directly.</li><li>Choose <strong>Add to Home Screen</strong>, turn on <strong>Open as Web App</strong>, then tap <strong>Add</strong>.</li></ol><p>The Soartrace icon will open this web app without Safari’s address bar.</p></div>
           <div class="card"><h2>Map choices</h2><p>Free terrain, street map and NASA imagery need no key. NASA Blue Marble shows a broad 2004 satellite mosaic with much less detail than Google Earth. Google satellite and Google 3D need your own Google Maps demo key, saved only in this web app on this iPhone. Signing in to Google alone does not supply it.</p><label for="google-key">Google Maps demo key</label><input id="google-key" type="password" autocomplete="off" placeholder="Paste your demo key" /><div class="button-row"><button class="secondary" id="google-key-save">Save on iPhone</button><button class="text-button" id="google-key-clear">Clear key</button></div></div>
-          <div class="card"><h2>What this version can do</h2><p>Explore the sample, switch map views, record while open, import a GPX flight, replay, save locally and download GPX, JSON or CSV.</p><h3>Current limits</h3><p>Screen lock or switching apps pauses Soartrace web recording. A separate native GPS recorder can collect a GPX flight in the background for later import. Open this Home Screen app once online and let it load; then the sample, 3D track and local library can open offline. Map tiles and Google views need internet. GPS fixes without data service depend on the iPhone's Location Services and are not guaranteed. Cloud sync, subscriptions and certified flight logging are not part of this preview. Download copies of flights you want to keep.</p></div>
+          <div class="card"><h2>What this version can do</h2><p>Explore the sample, switch map views, record while open, import a GPX flight, replay, save locally and download GPX, JSON or CSV. Signed-in flights sync to private cloud history when online.</p><h3>Current limits</h3><p>Screen lock or switching apps pauses Soartrace web recording. A separate native GPS recorder can collect a GPX flight in the background for later import. Open this Home Screen app once online and let it load; then the sample, 3D track and local library can open offline. Map tiles, Google views, registration and cloud sync need internet. GPS fixes without data service depend on the iPhone's Location Services and are not guaranteed. Supabase's built-in email sender currently limits new registrations to project team addresses. Subscriptions and certified flight logging are not part of this preview. Download copies of flights you want to keep.</p></div>
           <p class="safety-note">For post-flight review. Not a navigation or safety instrument.</p>
         </section>
       </main>
 
-      <nav class="tabbar" aria-label="Main navigation"><button class="active" data-tab="flight"><span aria-hidden="true">↗</span>Flight</button><button data-tab="library"><span aria-hidden="true">▤</span>Library</button><button data-tab="info"><span aria-hidden="true">○</span>About</button></nav>
+      <nav class="tabbar" aria-label="Main navigation"><button class="active" data-tab="flight"><span aria-hidden="true">↗</span>Flight</button><button data-tab="library"><span aria-hidden="true">▤</span>Library</button><button data-tab="account"><span aria-hidden="true">◎</span>Account</button><button data-tab="info"><span aria-hidden="true">○</span>About</button></nav>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
   </body>

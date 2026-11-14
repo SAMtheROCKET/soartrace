@@ -1,0 +1,1 @@
+window.SOARTRACE_SUPABASE_CONFIG = {};

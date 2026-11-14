@@ -1,0 +1,2 @@
+-- Empty migration created while checking the connected project's migration tool.
+-- The member tables and policies are in the following web_members_schema migration.

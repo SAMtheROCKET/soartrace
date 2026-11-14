@@ -11,7 +11,7 @@ function parseGpxFlight(xml, fileName, Parser = DOMParser) {
     for (const segment of Array.from(track.getElementsByTagNameNS("*", "trkseg"))) {
       let firstInSegment = true;
       for (const point of Array.from(segment.getElementsByTagNameNS("*", "trkpt"))) {
-        if (fixes.length >= 100000) throw new Error("This GPX track has too many points (limit 100,000).");
+        if (fixes.length >= 50000) throw new Error("This GPX track has too many points (limit 50,000).");
         const latText = point.getAttribute("lat");
         const lonText = point.getAttribute("lon");
         const lat = latText === null ? NaN : Number(latText);

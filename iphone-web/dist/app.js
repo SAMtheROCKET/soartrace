@@ -21,6 +21,8 @@ let toastTimer = null;
 let mapOrbit = {yaw:-.7,tilt:.72,zoom:1};
 let library = [];
 let database = null;
+let loadedAccountId = null;
+let syncingCloud = false;
 
 function makeDemo(){
   const start=Date.UTC(2026,4,3,1,0), fixes=[];
@@ -54,9 +56,11 @@ async function putFlight(item){await dbAction("readwrite",store=>store.put(item)
 async function removeFlight(id){await dbAction("readwrite",store=>store.delete(id));}
 async function loadLibrary(){
   const all=await dbAction("readonly",store=>store.getAll());
-  library=all.filter(item=>item.saved).sort((a,b)=>b.createdAt-a.createdAt);
-  const draft=all.find(item=>!item.saved);
-  if(draft){flight=draft; if(draft.state==="recording"){flight.state="paused";await putFlight(flight);}}
+  const owner=account.state.user?.id;
+  const visible=item=>!item.ownerId||item.ownerId===owner;
+  library=all.filter(item=>item.saved&&visible(item)).sort((a,b)=>b.createdAt-a.createdAt);
+  const draft=all.find(item=>!item.saved&&visible(item));
+  if(draft&&(flight.demo||flight.id===draft.id)){flight=draft; if(draft.state==="recording"){flight.state="paused";await putFlight(flight);}}
   renderLibrary();renderFlight();
 }
 function notify(message){
@@ -126,7 +130,7 @@ function renderFlight(){
   $("record-ready-actions").classList.toggle("hidden",isDemo||flight.state!=="ready"||flight.saved||fixes.length<2);
   $("record-pause").textContent=flight.state==="paused"?"Resume":"Pause";
   $("record-start").textContent=flight.state==="paused"?"● New flight":"● Record a flight";
-  $("record-status").textContent=flight.state==="recording"?"Recording in the foreground. Keep this web app open and the screen awake.":flight.state==="paused"?"Paused. Resume while the web app is open, or stop and review.":"";
+  $("record-status").textContent=flight.state==="recording"?"Recording in the foreground. Keep this web app open and the screen awake.":flight.state==="paused"?"Paused. Resume while the web app is open, or stop and review.":!isDemo&&!flight.ownerId?"Guest flight: it disappears after one complete replay. Sign in to keep it.":"";
   updateReplay();renderMap();
 }
 function updateReplay(){
@@ -148,8 +152,15 @@ function toggleReplay(){
   const duration=stats(flight.fixes).seconds*1000;
   if(replayMs>=duration)replayMs=0;
   let last=performance.now();$("replay-toggle").textContent="Pause replay";
-  const tick=(now)=>{const delta=now-last;last=now;replayMs=Math.min(duration,replayMs+delta*replaySpeed);updateReplay();if(replayMs>=duration)stopReplay();else playTimer=requestAnimationFrame(tick);};
+  const tick=(now)=>{const delta=now-last;last=now;replayMs=Math.min(duration,replayMs+delta*replaySpeed);updateReplay();if(replayMs>=duration){stopReplay();void finishGuestReplay();}else playTimer=requestAnimationFrame(tick);};
   playTimer=requestAnimationFrame(tick);
+}
+async function finishGuestReplay(){
+  if(flight.demo||flight.ownerId)return;
+  const finished=flight;
+  await removeFlight(finished.id);
+  flight=demo;replayMs=0;await loadLibrary();selectTab("account");
+  notify("Guest replay finished. Its flight data was removed. Register to keep future flights.");
 }
 
 function clearMap(){
@@ -273,7 +284,7 @@ async function startRecording(){
   stopReplay();
   if(!flight.demo&&!flight.saved&&flight.fixes.length&&!confirm("Replace the current unsaved draft? Download it first if you want to keep it."))return;
   if(!flight.demo&&!flight.saved)await removeFlight(flight.id);
-  flight={id:crypto.randomUUID(),name:`Flight · ${new Date().toLocaleDateString()}`,createdAt:Date.now(),state:"recording",demo:false,saved:false,fixes:[]};
+  flight={id:crypto.randomUUID(),name:`Flight · ${new Date().toLocaleDateString()}`,createdAt:Date.now(),state:"recording",demo:false,saved:false,ownerId:account.state.user?.id||null,cloudSaved:false,fixes:[]};
   replayMs=0;await putFlight(flight);renderFlight();beginWatch();
 }
 function pauseOrResume(){
@@ -286,7 +297,9 @@ async function stopRecording(){
 }
 async function saveRecording(){
   if(flight.fixes.length<2){notify("Record at least two GPS points before saving.");return;}
-  flight.saved=true;await putFlight(flight);await loadLibrary();notify("Saved on this iPhone. Download a backup to Files.");
+  flight.saved=true;await putFlight(flight);await loadLibrary();
+  if(flight.ownerId){await syncPendingFlights();notify("Flight saved. Cloud sync runs when connected.");}
+  else notify("Guest flight kept until its first complete replay. Register to keep it.");
 }
 
 function downloadFile(name,type,body){
@@ -319,15 +332,17 @@ function chooseExport(item){
 }
 function renderLibrary(){
   $("library-count").textContent=String(library.length);
+  $("library-intro-text").textContent=account.state.user?"Your signed-in flights sync to your private account history when online. Guest flights remain on this device until one complete replay. Download a backup to Files.":"Guest flights stay only on this device and disappear after one complete replay. Create an account to keep a private cloud history.";
   const list=$("library-list");list.replaceChildren();
   for(const item of library){
     const card=document.createElement("div");card.className="card flight-item";
     const title=document.createElement("h2");title.textContent=item.name;card.append(title);
-    const meta=document.createElement("div");meta.className="flight-meta";meta.textContent=`${new Date(item.createdAt).toLocaleString()} · ${timeLabel(stats(item.fixes).seconds)} · ${item.fixes.length} fixes`;card.append(meta);
+    const meta=document.createElement("div");meta.className="flight-meta";meta.textContent=`${new Date(item.createdAt).toLocaleString()} · ${timeLabel(stats(item.fixes).seconds)} · ${item.fixes.length} fixes · ${item.ownerId?(item.cloudSaved?"Cloud saved":item.syncError||"Cloud sync pending"):"One guest replay"}`;card.append(meta);
     const row=document.createElement("div");row.className="button-row";
     const replay=document.createElement("button");replay.className="secondary";replay.textContent="Replay";replay.addEventListener("click",()=>selectFlight(item));row.append(replay);
+    if(!item.ownerId&&account.state.user){const keep=document.createElement("button");keep.className="secondary";keep.textContent="Keep in my account";keep.addEventListener("click",()=>void keepGuestFlight(item).catch(error=>notify(error.message)));row.append(keep);}
     const download=document.createElement("button");download.className="secondary";download.textContent="Download";download.addEventListener("click",()=>chooseExport(item));row.append(download);card.append(row);
-    const remove=document.createElement("button");remove.className="delete-button";remove.textContent="Delete from this iPhone";remove.addEventListener("click",async()=>{if(!confirm("Delete this local flight? Download a backup first if you need it."))return;await removeFlight(item.id);if(flight.id===item.id){flight=demo;replayMs=0;}await loadLibrary();notify("Flight deleted from this iPhone.");});card.append(remove);
+    const remove=document.createElement("button");remove.className="delete-button";remove.textContent=item.cloudSaved?"Delete flight from account and iPhone":"Delete from this iPhone";remove.addEventListener("click",async()=>{if(!confirm("Delete this flight? Download a backup first if you need it."))return;try{if(item.cloudSaved)await account.deleteFlight(item.id);await removeFlight(item.id);if(flight.id===item.id){flight=demo;replayMs=0;}await loadLibrary();notify("Flight deleted.");}catch(error){notify(`Could not delete: ${error.message}`);}});card.append(remove);
     list.append(card);
   }
 }
@@ -337,15 +352,99 @@ async function importGpx(file){
   if(flight.state==="recording")throw new Error("Stop the current recording before importing a flight.");
   if(file.size>25*1024*1024)throw new Error("Choose a GPX file smaller than 25 MB.");
   const imported=parseGpxFlight(await file.text(),file.name);
+  imported.ownerId=account.state.user?.id||null;imported.cloudSaved=false;
   await putFlight(imported);
   await loadLibrary();
   $("gpx-import-status").textContent=`Imported ${imported.name} with ${imported.fixes.length.toLocaleString()} GPS points.`;
   selectFlight(imported);
-  notify("GPX flight imported and saved on this iPhone.");
+  if(imported.ownerId){await syncPendingFlights();notify("GPX imported. Cloud sync runs when connected.");}
+  else notify("GPX imported for one guest replay. Sign in to keep it.");
+}
+
+async function keepGuestFlight(item){
+  if(!account.state.user)throw new Error("Sign in first to keep this flight.");
+  item.ownerId=account.state.user.id;item.cloudSaved=false;
+  await putFlight(item);await loadLibrary();await syncPendingFlights();
+  notify("Flight added to your account. Check its cloud sync status in History.");
+}
+async function syncPendingFlights(){
+  if(syncingCloud||!account.state.user||!account.state.profile||!navigator.onLine)return;
+  syncingCloud=true;
+  try{
+    for(const item of [...library]){
+      if(item.ownerId!==account.state.user.id||item.cloudSaved)continue;
+      try{await account.saveFlight(item);item.cloudSaved=true;item.syncError=null;}
+      catch(error){item.syncError=error.message.includes("quota_exceeded")?"Free cloud limit reached (3 flights)":"Cloud sync pending";}
+      await putFlight(item);
+    }
+  }finally{syncingCloud=false;await loadLibrary();}
+}
+async function pullCloudFlights(){
+  if(!account.state.user||!navigator.onLine)return;
+  for(const remote of await account.cloudFlights()){
+    const local=await dbAction("readonly",store=>store.get(remote.id));
+    if(local){local.cloudSaved=true;local.syncError=null;await putFlight(local);}
+    else await putFlight(remote);
+  }
+  await loadLibrary();
+}
+async function onAccountChanged(){
+  renderAccount();
+  const owner=account.state.user?.id||null;
+  if(flight.ownerId&&flight.ownerId!==owner){stopReplay();flight=demo;replayMs=0;}
+  const changed=loadedAccountId!==owner;
+  loadedAccountId=owner;
+  await loadLibrary();
+  if(changed&&owner){await pullCloudFlights();await syncPendingFlights();}
+}
+
+function renderAccount(){
+  const {user,profile,status,request,isAdmin}=account.state;
+  $("account-guest").classList.toggle("hidden",!!user);
+  $("account-signed").classList.toggle("hidden",!user);
+  $("admin-area").classList.toggle("hidden",!isAdmin);
+  $("account-delete").classList.toggle("hidden",isAdmin);
+  $("header-badge").textContent=user?"SIGNED IN":"WEB PREVIEW";
+  if(!user)return;
+  $("account-greeting").textContent=profile?`Hello, ${profile.full_name}`:"Complete your profile";
+  const premium=status?.pro_until&&Date.parse(status.pro_until)>Date.now();
+  $("account-plan").textContent=premium?`Premium access until ${new Date(status.pro_until).toLocaleDateString()}. ${status.count} of ${status.pro_limit} cloud flights used.`:`Free account: ${status?.count??0} of ${status?.free_limit??3} cloud flights used.`;
+  $("account-profile-note").textContent=profile?`Registered as ${profile.email}. Your flight history belongs to this account.`:"Save your name and country to activate cloud flight history.";
+  $("profile-name").value=profile?.full_name||"";
+  $("profile-country").value=profile?.country||"";
+  $("profile-phone").value=profile?.phone||"";
+  $("premium-area").classList.toggle("hidden",!!premium||isAdmin);
+  $("premium-request").disabled=!profile||!!request;
+  $("premium-status").textContent=request?.status==="pending"?"Your request is waiting for approval.":request?.status==="declined"?"Your request was declined. Contact the club owner if you need access.":"Premium access is granted by the club owner, at no charge.";
+  if(isAdmin)void renderAdmin().catch(error=>{$("account-status").textContent=`Could not load members: ${error.message}`;});
+}
+async function renderAdmin(){
+  const members=await account.adminDirectory(),list=$("admin-list");list.replaceChildren();
+  if(!members.length){list.textContent="No registered members yet.";return;}
+  for(const member of members){
+    const card=document.createElement("div");card.className="member-row";
+    const name=document.createElement("strong");name.textContent=member.full_name;card.append(name);
+    const detail=document.createElement("small");detail.textContent=`${member.email} · ${member.country}${member.phone?` · ${member.phone}`:""}`;card.append(detail);
+    const active=member.pro_until&&Date.parse(member.pro_until)>Date.now();
+    const status=document.createElement("small");status.textContent=active?`Premium until ${new Date(member.pro_until).toLocaleDateString()}`:member.request?.status==="pending"?"Premium requested":"Free account";card.append(status);
+    const button=document.createElement("button");button.className="secondary";button.textContent=active?"Revoke premium":"Approve premium for one year";
+    button.addEventListener("click",()=>void account.setPremium(member.owner_id,!active).then(()=>renderAdmin()).catch(error=>notify(error.message)));card.append(button);
+    list.append(card);
+  }
 }
 
 function setupEvents(){
   document.querySelectorAll(".tabbar button").forEach(button=>button.addEventListener("click",()=>selectTab(button.dataset.tab)));
+  $("account-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Creating account…";void account.register({email:$("account-email").value,full_name:$("account-name").value,country:$("account-country").value,phone:$("account-phone").value,password:$("account-password").value}).then(()=>{$("account-status").textContent="Check your email for the confirmation link. After confirming, sign in here with your password.";}).catch(error=>$("account-status").textContent=error.message);});
+  $("account-login-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Signing in…";void account.signIn($("login-email").value,$("login-password").value).then(()=>{$("account-status").textContent="Signed in. Your history is ready.";selectTab("library");}).catch(error=>$("account-status").textContent=error.message);});
+  $("account-email-link").addEventListener("click",()=>void account.sendLink($("login-email").value).then(()=>$("account-status").textContent="Check your email for the sign-in link. Open it in Safari, then set a password in Account.").catch(error=>$("account-status").textContent=error.message));
+  $("account-profile-form").addEventListener("submit",event=>{event.preventDefault();void account.saveProfile({full_name:$("profile-name").value,country:$("profile-country").value,phone:$("profile-phone").value}).then(()=>{$("account-status").textContent="Profile saved.";void syncPendingFlights();}).catch(error=>$("account-status").textContent=error.message);});
+  $("account-password-form").addEventListener("submit",event=>{event.preventDefault();void account.setPassword($("profile-password").value).then(()=>{$("profile-password").value="";$("account-status").textContent="Password saved. You can sign in from the Home Screen app.";}).catch(error=>$("account-status").textContent=error.message);});
+  $("account-refresh").addEventListener("click",()=>void account.refresh().then(pullCloudFlights).then(syncPendingFlights).then(()=>notify("Flight history refreshed.")).catch(error=>notify(error.message)));
+  $("account-sign-out").addEventListener("click",()=>void account.signOut().then(()=>notify("Signed out. Account flights are hidden on this device.")).catch(error=>notify(error.message)));
+  $("account-delete").addEventListener("click",()=>{if(!confirm("Permanently delete your account and cloud flights? Download backups first. This cannot be undone."))return;void account.deleteAccount().then(async owner=>{const all=await dbAction("readonly",store=>store.getAll());for(const item of all)if(item.ownerId===owner)await removeFlight(item.id);flight=demo;await loadLibrary();notify("Account and cloud history deleted.");}).catch(error=>notify(error.message));});
+  $("premium-request").addEventListener("click",()=>void account.requestPremium().then(()=>notify("Premium request sent to the club owner.")).catch(error=>notify(error.message)));
+  window.addEventListener("online",()=>void pullCloudFlights().then(syncPendingFlights).catch(()=>{}));
   document.querySelectorAll(".view-button").forEach(button=>button.addEventListener("click",()=>{view=button.dataset.view;document.querySelectorAll(".view-button").forEach(b=>b.classList.toggle("active",b===button));renderMap();}));
   $("replay-toggle").addEventListener("click",toggleReplay);
   $("replay-speed").addEventListener("click",()=>{replaySpeed=replaySpeed===1?8:replaySpeed===8?32:1;$("replay-speed").textContent=`${replaySpeed}×`;});
@@ -368,6 +467,7 @@ function setupEvents(){
 async function init(){
   setupEvents();renderFlight();
   try{await loadLibrary();}catch(error){notify("Local flight storage is unavailable in this browser.");}
+  try{await account.init(()=>void onAccountChanged().catch(error=>notify(`Account history unavailable: ${error.message}`)));}catch(error){$("account-status").textContent=`Account connection unavailable: ${error.message}`;}
   if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 }
 void init();
