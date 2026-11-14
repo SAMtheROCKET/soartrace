@@ -5,7 +5,7 @@ const account = (() => {
   const client = config.url?.startsWith("https://") && config.key?.startsWith("sb_publishable_") && window.supabase
     ? window.supabase.createClient(config.url, config.key, {auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
     : null;
-  const state = {user:null, profile:null, status:null, request:null, isAdmin:false, googleEnabled:false, googleChecked:false};
+  const state = {user:null, profile:null, status:null, request:null, isAdmin:false, googleEnabled:false, googleChecked:false, googleButtonReady:false};
   let onChange = () => {};
 
   function requiredClient(){if(!client)throw new Error("Accounts are not configured on this preview.");return client;}
@@ -47,6 +47,35 @@ const account = (() => {
     onChange=callback;
     if(client)client.auth.onAuthStateChange(() => setTimeout(() => void refresh().catch(error=>console.warn("Account refresh failed",error)),0));
     await Promise.all([refresh(),checkGoogleAvailability()]);
+    if(state.googleEnabled && config.googleClientId)void mountGoogleButton(document.getElementById("google-sign-in-container")).catch(error=>console.warn("Google button unavailable",error));
+  }
+  async function mountGoogleButton(element){
+    if(!element || !state.googleEnabled || !/^[\w-]+\.apps\.googleusercontent\.com$/.test(config.googleClientId||""))return;
+    if(!window.google?.accounts?.id){
+      await new Promise((resolve,reject)=>{
+        const script=document.createElement("script");
+        script.src="https://accounts.google.com/gsi/client";script.async=true;
+        script.onload=resolve;script.onerror=()=>reject(new Error("Google sign-in could not load."));
+        document.head.append(script);
+      });
+    }
+    const nonce=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(nonce));
+    const hashedNonce=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,"0")).join("");
+    window.google.accounts.id.initialize({
+      client_id:config.googleClientId,
+      nonce:hashedNonce,
+      ux_mode:"popup",
+      callback:response=>void (async()=>{
+        try{
+          if(!response.credential)throw new Error("Google did not return a sign-in token.");
+          const {error}=await requiredClient().auth.signInWithIdToken({provider:"google",token:response.credential,nonce});
+          check(error);await refresh();
+        }catch(error){document.getElementById("account-status").textContent=`Google sign-in failed: ${error.message}`;}
+      })()
+    });
+    window.google.accounts.id.renderButton(element,{theme:"filled_black",size:"large",text:"continue_with",width:300});
+    state.googleButtonReady=true;onChange();
   }
   async function checkGoogleAvailability(){
     if(!client){state.googleChecked=true;onChange();return false;}

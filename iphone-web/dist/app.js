@@ -407,6 +407,7 @@ function renderAccount(){
   $("account-delete").classList.toggle("hidden",isAdmin);
   $("header-badge").textContent=user?"SIGNED IN":"WEB PREVIEW";
   $("google-sign-in").disabled=!account.state.googleEnabled;
+  $("google-sign-in").classList.toggle("hidden",account.state.googleButtonReady);
   $("registration-availability").textContent=!account.state.googleChecked?"Checking whether Google sign-in is ready. Guest replay is open to everyone.":account.state.googleEnabled?"Google sign-in is ready. Your Google email is verified; complete your profile after signing in.":"Google sign-in is being configured. Guest replay is open to everyone in the meantime.";
   if(!user)return;
   $("account-greeting").textContent=profile?`Hello, ${profile.full_name}`:"Complete your profile";

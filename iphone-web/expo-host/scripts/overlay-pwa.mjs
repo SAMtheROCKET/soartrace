@@ -18,7 +18,8 @@ if (existsSync(envPath)) {
   const url = entries.EXPO_PUBLIC_SUPABASE_URL;
   const key = entries.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (url?.startsWith('https://') && key?.startsWith('sb_publishable_')) {
-    writeFileSync(path.join(target, 'supabase-config.js'), `window.SOARTRACE_SUPABASE_CONFIG = ${JSON.stringify({url, key})};\n`);
+    const googleClientId = entries.EXPO_PUBLIC_GOOGLE_OAUTH_CLIENT_ID;
+    writeFileSync(path.join(target, 'supabase-config.js'), `window.SOARTRACE_SUPABASE_CONFIG = ${JSON.stringify({url, key, googleClientId})};\n`);
   }
 }
 console.log('Soartrace Home Screen app copied into Expo web export.');
