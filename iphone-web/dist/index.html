@@ -11,10 +11,10 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="icon" type="image/png" href="./icon.png" />
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="./vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./dialog.css" />
-    <script src="https://unpkg.com/maplibre-gl@5.17.0/dist/maplibre-gl.js" defer></script>
+    <script src="./vendor/maplibre-gl.js" defer></script>
     <script src="./app.js" defer></script>
     <title>Soartrace</title>
   </head>
@@ -35,7 +35,8 @@
           <div class="view-grid" role="group" aria-label="Map view">
             <button class="view-button active" data-view="terrain">Free terrain</button>
             <button class="view-button" data-view="streets">Street map</button>
-            <button class="view-button" data-view="satellite">Satellite</button>
+            <button class="view-button" data-view="nasa">NASA imagery</button>
+            <button class="view-button" data-view="satellite">Google satellite</button>
             <button class="view-button" data-view="google3d">Google 3D</button>
             <button class="view-button" data-view="track3d">3D track</button>
           </div>
@@ -69,7 +70,7 @@
             <p class="record-status" id="record-status" role="status"></p>
           </div>
 
-          <div class="card detail-card"><h2 id="detail-heading">A free first flight</h2><p id="detail-body">This 18-minute synthetic flight lets you try replay without an account, GPS permission or an internet connection.</p><p class="muted">The 3D grid is a reference plane, not terrain. Orange marks indicate missing altitude. Gaps are not interpolated.</p></div>
+          <div class="card detail-card"><h2 id="detail-heading">A free first flight</h2><p id="detail-body">This 18-minute synthetic flight lets you try replay without an account or GPS permission. Open the Home Screen app once online and let it load before using the sample offline.</p><p class="muted">The 3D grid is a reference plane, not terrain. Orange marks indicate missing altitude. Gaps are not interpolated.</p></div>
           <p class="safety-note">For post-flight review. Not a navigation or safety instrument.</p>
         </section>
 
@@ -82,8 +83,8 @@
         <section id="info-screen" class="screen" aria-label="About and setup">
           <div class="eyebrow">YOUR IPHONE PREVIEW</div><h1>Soartrace in one tap.</h1>
           <div class="card install-card"><h2>Add to Home Screen</h2><ol><li>Open this page in <strong>Safari</strong>.</li><li>Tap the <strong>Page Menu</strong>, then <strong>Share</strong> <span aria-hidden="true">↗</span>. Some Safari layouts show Share directly.</li><li>Choose <strong>Add to Home Screen</strong>, turn on <strong>Open as Web App</strong>, then tap <strong>Add</strong>.</li></ol><p>The Soartrace icon will open this web app without Safari’s address bar.</p></div>
-          <div class="card"><h2>Google map preview</h2><p>Satellite and Google 3D need your own Google Maps demo key. The key stays in this browser on this device.</p><label for="google-key">Demo key</label><input id="google-key" type="password" autocomplete="off" placeholder="Paste your demo key" /><div class="button-row"><button class="secondary" id="google-key-save">Save on iPhone</button><button class="text-button" id="google-key-clear">Clear key</button></div></div>
-          <div class="card"><h2>What this version can do</h2><p>Explore the sample, switch map views, record while open, replay, save locally and download GPX, JSON or CSV.</p><h3>Current limits</h3><p>Screen lock or switching apps pauses web recording. Cloud sync, subscriptions and certified flight logging are not part of this preview. Check free space and download copies of flights you want to keep.</p></div>
+          <div class="card"><h2>Map choices</h2><p>Free terrain, street map and NASA imagery need no key. NASA Blue Marble shows a broad 2004 satellite mosaic with much less detail than Google Earth. Google satellite and Google 3D need your own Google Maps demo key, saved only in this web app on this iPhone. Signing in to Google alone does not supply it.</p><label for="google-key">Google Maps demo key</label><input id="google-key" type="password" autocomplete="off" placeholder="Paste your demo key" /><div class="button-row"><button class="secondary" id="google-key-save">Save on iPhone</button><button class="text-button" id="google-key-clear">Clear key</button></div></div>
+          <div class="card"><h2>What this version can do</h2><p>Explore the sample, switch map views, record while open, replay, save locally and download GPX, JSON or CSV.</p><h3>Current limits</h3><p>Screen lock or switching apps pauses web recording. Open this Home Screen app once online and let it load; then the sample, 3D track and local library can open offline. Map tiles and Google views need internet. GPS fixes without data service depend on the iPhone's Location Services and are not guaranteed. Cloud sync, subscriptions and certified flight logging are not part of this preview. Download copies of flights you want to keep.</p></div>
           <p class="safety-note">For post-flight review. Not a navigation or safety instrument.</p>
         </section>
       </main>

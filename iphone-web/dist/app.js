@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const MAX_GAP_MS = 15000;
 const DB_NAME = "soartrace-iphone-web-v1";
 const GOOGLE_KEY_NAME = "soartrace-web-google-demo-key";
-const VIEW_NAMES = {terrain:"3D TERRAIN",streets:"STREET MAP",satellite:"SATELLITE",google3d:"GOOGLE 3D",track3d:"3D TRACK"};
+const VIEW_NAMES = {terrain:"3D TERRAIN",streets:"STREET MAP",nasa:"NASA IMAGERY",satellite:"GOOGLE SATELLITE",google3d:"GOOGLE 3D",track3d:"3D TRACK"};
 const demo = makeDemo();
 let flight = demo;
 let view = "terrain";
@@ -117,7 +117,7 @@ function renderFlight(){
   $("flight-name").textContent=flight.name;
   $("flight-badge").textContent=isDemo?"SIMULATED":flight.state==="recording"?"LIVE":flight.saved?"SAVED":"DRAFT";
   $("detail-heading").textContent=isDemo?"A free first flight":"Recording details";
-  $("detail-body").textContent=isDemo?"This 18-minute synthetic flight lets you try replay without an account, GPS permission or an internet connection.":`${fixes.length.toLocaleString()} fixes · ${total.segments} segments · ${total.knownAlt} altitude readings.`;
+  $("detail-body").textContent=isDemo?"This 18-minute synthetic flight lets you try replay without an account or GPS permission. Open the Home Screen app once online and let it load before using the sample offline.":`${fixes.length.toLocaleString()} fixes · ${total.segments} segments · ${total.knownAlt} altitude readings.`;
   $("replay-position").max=String(Math.max(1,total.seconds));
   $("replay-total").textContent=timeLabel(total.seconds);
   $("replay-card").classList.toggle("hidden",flight.state==="recording");
@@ -164,15 +164,16 @@ function showMapMessage(message){$("map-overlay").textContent=message;$("map-ove
 function renderMap(){
   clearMap();const generation=mapGeneration,route=routeData(flight.fixes);
   $("map-badge").textContent=VIEW_NAMES[view];
-  $("map-credit").textContent=view==="terrain"?"© Mapterhorn | OpenFreeMap © OpenMapTiles · OpenStreetMap":view==="streets"?"© OpenFreeMap © OpenMapTiles · OpenStreetMap":view==="track3d"?"":"© Google";
-  $("map-note").textContent=view==="track3d"?"Drag to orbit the route. This grid is a reference plane, not terrain.":"Map line shows the ground route; device altitude is shown below. Map tiles need internet.";
+  $("map-credit").textContent=view==="terrain"?"© Mapterhorn | OpenFreeMap © OpenMapTiles · OpenStreetMap":view==="streets"?"© OpenFreeMap © OpenMapTiles · OpenStreetMap":view==="nasa"?"NASA GIBS · NASA Earth Observatory (Blue Marble, 2004)":view==="track3d"?"":"© Google";
+  $("map-note").textContent=view==="track3d"?"Drag to orbit the route. This grid is a reference plane, not terrain.":view==="nasa"?"Keyless NASA imagery shows a broad 2004 satellite mosaic. It has limited detail and needs internet.":"Map line shows the ground route; device altitude is shown below. Map tiles need internet.";
   if(view==="track3d"){$("map").style.display="none";$("track3d").classList.add("active");renderTrack3d();return;}
   if(view==="satellite"||view==="google3d"){void renderGoogle(route,generation);return;}
   if(!window.maplibregl){showMapMessage("Map renderer is unavailable. Check your connection or choose 3D track.");return;}
-  const terrain=view==="terrain";
+  const terrain=view==="terrain",nasa=view==="nasa";
+  const nasaStyle={version:8,sources:{nasa:{type:"raster",tiles:["https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg"],tileSize:256,maxzoom:8}},layers:[{id:"nasa",type:"raster",source:"nasa"}]};
   showMapMessage("Loading map tiles…");
   try{
-    map=new maplibregl.Map({container:"map",style:`https://tiles.openfreemap.org/styles/${terrain?"liberty":"bright"}`,center:route.center,zoom:12,pitch:terrain?60:0,bearing:terrain?-28:0,attributionControl:false,antialias:true});
+    map=new maplibregl.Map({container:"map",style:nasa?nasaStyle:`https://tiles.openfreemap.org/styles/${terrain?"liberty":"bright"}`,center:route.center,zoom:nasa?8:12,pitch:terrain?60:0,bearing:terrain?-28:0,attributionControl:false,antialias:true});
     map.on("load",()=>{
       if(generation!==mapGeneration||!map)return;
       try{
@@ -182,7 +183,7 @@ function renderMap(){
         map.addLayer({id:"route-line",type:"line",source:"route",paint:{"line-color":"#49e6be","line-width":4}});
         map.addSource("cursor",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
         map.addLayer({id:"cursor-dot",type:"circle",source:"cursor",paint:{"circle-radius":7,"circle-color":"#e8fff7","circle-stroke-color":"#083b3d","circle-stroke-width":3}});
-        if(route.bounds&&Math.abs(route.bounds[1][0]-route.bounds[0][0])+Math.abs(route.bounds[1][1]-route.bounds[0][1])>.0001)map.fitBounds(route.bounds,{padding:40,duration:0,maxZoom:15,pitch:terrain?60:0,bearing:terrain?-28:0});
+        if(route.bounds&&Math.abs(route.bounds[1][0]-route.bounds[0][0])+Math.abs(route.bounds[1][1]-route.bounds[0][1])>.0001)map.fitBounds(route.bounds,{padding:40,duration:0,maxZoom:nasa?10:15,pitch:terrain?60:0,bearing:terrain?-28:0});
         $("map-overlay").classList.remove("show");updateReplay();
       }catch(error){showMapMessage(`Map layers could not load: ${error.message}`);}
     });
