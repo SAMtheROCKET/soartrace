@@ -31,7 +31,7 @@ const account=context.testAccount;
 (async () => {
   await account.init(() => {});
   assert.equal(account.state.googleEnabled,true);
-  await new Promise(resolve=>setTimeout(resolve,0));
+  for(let attempt=0;attempt<100&&!account.state.googleButtonReady;attempt++)await new Promise(resolve=>setTimeout(resolve,10));
   assert.equal(account.state.googleButtonReady,true);
   assert.equal(googleRendered,true);
   assert.equal(googleButtonOptions.client_id,"test-id.apps.googleusercontent.com");
