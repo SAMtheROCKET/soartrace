@@ -655,6 +655,14 @@ function setupEvents(){
   $("record-stop").addEventListener("click",()=>void stopRecording().catch(error=>notify(`Could not stop: ${error.message}`)));
   $("record-save").addEventListener("click",()=>void saveRecording().catch(error=>notify(`Could not save: ${error.message}`)));
   $("record-download").addEventListener("click",()=>chooseExport(flight));
+  $("record-background-guide").addEventListener("click",()=>{
+    if(flight.state==="recording"){
+      notify("Stop the web recording before switching to the background recorder.");
+      return;
+    }
+    selectTab("library");
+    $("background-recording-guide").scrollIntoView({block:"center",behavior:"smooth"});
+  });
   $("gpx-import-button").addEventListener("click",()=>$("gpx-file").click());
   $("gpx-file").addEventListener("change",event=>{const file=event.target.files?.[0];event.target.value="";void importGpx(file).catch(error=>{$("gpx-import-status").textContent=error.message;notify(error.message);});});
   $("google-key-save").addEventListener("click",()=>{const key=$("google-key").value.trim();if(key.length<20){notify("Paste a valid demo key first.");return;}localStorage.setItem(GOOGLE_KEY_NAME,key);$("google-key").value="";notify("Key saved on this iPhone. Choose Satellite or Google 3D.");if(view==="satellite"||view==="google3d")renderMap();});

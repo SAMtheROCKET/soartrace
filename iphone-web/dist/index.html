@@ -69,8 +69,9 @@
 
           <div class="card recording-card" id="recording-card">
             <h2>Record on this iPhone</h2>
-            <p id="record-description">This web version can record GPS while it stays open. Locking the screen pauses it. Use the native app for background recording.</p>
+            <p id="record-description">Record here only while Soartrace stays visible. For a locked screen or another app, use the free background recorder below.</p>
             <div class="button-row" id="record-idle-actions"><button class="primary" id="record-start">● Record a flight</button></div>
+            <div class="button-row" style="margin-top:10px"><button class="secondary" id="record-background-guide">Record with screen locked</button></div>
             <div class="button-row hidden" id="record-live-actions"><button class="secondary" id="record-pause">Pause</button><button class="primary" id="record-stop">Stop & review</button></div>
             <div class="button-row hidden" id="record-ready-actions"><button class="secondary" id="record-save">Save on iPhone</button><button class="secondary" id="record-download">Download</button></div>
             <p class="record-status" id="record-status" role="status"></p>
@@ -84,7 +85,7 @@
         <section id="library-screen" class="screen" aria-label="Library">
           <div class="eyebrow">ON THIS IPHONE</div><h1>Flights worth keeping.</h1>
           <div class="card library-intro"><h2>Flight history <span class="count" id="library-count">0</span></h2><p id="library-intro-text">Guest flights stay only on this device and disappear after one complete replay. Create an account to keep a private cloud history.</p></div>
-          <div class="card"><h2>Record with the screen off</h2><p>Use a native iPhone GPX recorder, such as <a href="https://apps.apple.com/us/app/open-gpx-tracker/id984503772" target="_blank" rel="noopener noreferrer">Open GPX Tracker</a>. Start recording, wait for a GPS fix, then lock your iPhone or switch apps. After the flight, export its GPX file to Files and import it here to replay in Soartrace. Test a short locked recording on the ground first.</p><div class="button-row"><button class="secondary" id="gpx-import-button">Import GPX flight</button><input class="hidden" id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" aria-label="Choose GPX flight file" /></div><p class="muted" id="gpx-import-status" role="status"></p></div>
+          <div class="card" id="background-recording-guide"><h2>Record while the iPhone is locked</h2><p>A free native recorder collects the GPS track; Soartrace reviews and saves it afterward. No seven-day reinstall is needed.</p><ol><li>Install <a href="https://apps.apple.com/app/open-gpx-tracker/id984503772" target="_blank" rel="noopener noreferrer">Open GPX Tracker</a> from the App Store and allow location access. Try a short locked-screen recording on the ground first.</li><li>Before takeoff, start a track in Open GPX Tracker and wait for a GPS fix. You can lock the screen or switch apps while it records. Do not force-quit the recorder.</li><li>After landing, stop the track and share its GPX file to Files. Return here and import it. Soartrace will ask for the launch type and known field elevation before reviewing flight phases.</li></ol><div class="button-row"><button class="secondary" id="gpx-import-button">Import GPX flight</button><input class="hidden" id="gpx-file" type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" aria-label="Choose GPX flight file" /></div><p class="muted" id="gpx-import-status" role="status"></p></div>
           <div id="library-list"></div>
         </section>
 
