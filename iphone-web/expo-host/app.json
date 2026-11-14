@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Soartrace iPhone Web",
+    "slug": "soartrace-iphone-web",
+    "version": "0.1.0",
+    "web": {
+      "output": "static",
+      "favicon": "./assets/soartrace-icon.png"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "04580559-4541-468a-af82-34e923442ea2"
+      }
+    },
+    "owner": "sambitsupriyadash"
+  }
+}
