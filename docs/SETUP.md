@@ -12,6 +12,12 @@ In [Google Auth Platform](https://console.cloud.google.com/auth), select or crea
 
 ## 1. Prepare the project
 
+### Test profiles, groups and flight review on iPhone
+
+After a new web deployment, fully close the Home Screen app from the iPhone app switcher and reopen it while online. Future versions also have **About → Reload latest version**. In **Account**, enter first name, optional middle name, last name and country; the greeting uses the first name. **Open my groups** lets a registered member create a uniquely named group or request entry using a manager's invite code. The manager approves members; members share a cloud-saved flight from **Library → Share to a group**. Ordinary members see only their own submitted tracks; managers and the app owner can review group tracks. The app owner can also view all cloud flight logs and download an owner JSON export from **Account → Member approvals**. Keep exported profile and location data private.
+
+Before **Record a flight** starts, choose the launch method, enter a known field elevation above MSL in metres or feet, check GPS and confirm the glider is stationary at that elevation. The app uses a local altitude offset and estimates flight phases for later review. Pilot-reviewed release and lift markers can be added after recording. For an externally recorded GPX flight, confirm that its first point is on the ground during import to apply the same local elevation reference. These labels are estimates, not certified flight events or terrain clearance. The web recorder still pauses on screen lock; use a native GPX logger for a locked-screen flight.
+
 Use Node 22/24 LTS as supported by Expo SDK 58; this delivery was tested with Node 24. Install Git for the build tools. From this folder:
 
 ```sh

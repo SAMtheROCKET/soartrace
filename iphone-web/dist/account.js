@@ -25,7 +25,7 @@ const account = (() => {
       }
       const uid=state.user.id;
       const [profile,status,request,admin]=await Promise.all([
-        client.from("member_profiles").select("owner_id,email,full_name,country,phone,created_at").eq("owner_id",uid).maybeSingle(),
+        client.from("member_profiles").select("owner_id,email,full_name,first_name,middle_name,last_name,country,phone,created_at").eq("owner_id",uid).maybeSingle(),
         client.rpc("library_status",{p_expected_owner:uid}),
         client.from("access_requests").select("status,requested_at").eq("owner_id",uid).maybeSingle(),
         client.from("app_admins").select("owner_id").eq("owner_id",uid).maybeSingle()
@@ -36,7 +36,7 @@ const account = (() => {
         const metadata=state.user.user_metadata||{};
         if(metadata.display_name&&metadata.country){
           await saveProfile({full_name:metadata.display_name,country:metadata.country,phone:metadata.phone||""},false);
-          const completed=await client.from("member_profiles").select("owner_id,email,full_name,country,phone,created_at").eq("owner_id",uid).maybeSingle();
+          const completed=await client.from("member_profiles").select("owner_id,email,full_name,first_name,middle_name,last_name,country,phone,created_at").eq("owner_id",uid).maybeSingle();
           check(completed.error);state.profile=completed.data;
         }
       }
@@ -121,7 +121,18 @@ const account = (() => {
   }
   async function saveProfile(values,refreshAfter=true){
     const user=requiredUser();
-    const {error}=await requiredClient().from("member_profiles").upsert({owner_id:user.id,email:user.email,full_name:values.full_name.trim(),country:values.country.trim(),phone:values.phone?.trim()||null,updated_at:new Date().toISOString()},{onConflict:"owner_id"});
+    const oldName=(values.full_name||"").trim().split(/\s+/);
+    const first_name=(values.first_name||oldName[0]||"").trim();
+    const middle_name=(values.middle_name||"").trim();
+    const last_name=(values.last_name||oldName.slice(1).join(" ")||oldName[0]||"").trim();
+    const country=(values.country||"").trim();
+    if(!first_name||!last_name||first_name.length>80||middle_name.length>80||last_name.length>80)throw new Error("Enter your first and last name.");
+    if(country.length<2||country.length>80)throw new Error("Enter your country.");
+    const phone=values.phone?.trim()||null;
+    if(phone&&(phone.length<6||phone.length>25))throw new Error("Enter a valid phone number or leave it blank.");
+    const full_name=[first_name,middle_name,last_name].filter(Boolean).join(" ");
+    if(full_name.length>80)throw new Error("Keep your combined name under 80 characters.");
+    const {error}=await requiredClient().from("member_profiles").upsert({owner_id:user.id,email:user.email,full_name,first_name,middle_name,last_name,country,phone,updated_at:new Date().toISOString()},{onConflict:"owner_id"});
     check(error);if(refreshAfter)await refresh();
   }
   async function signOut(){const {error}=await requiredClient().auth.signOut();check(error);await refresh();}
@@ -134,7 +145,7 @@ const account = (() => {
   async function saveFlight(item){
     const user=requiredUser();
     if(!state.profile)throw new Error("Complete your profile before saving flights.");
-    const document={schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:false,source:item.source,fixes:item.fixes};
+    const document={schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:false,source:item.source,launchType:item.launchType||null,calibration:item.calibration||null,manualEvents:item.manualEvents||[],fixes:item.fixes};
     const {error}=await requiredClient().rpc("save_flight",{p_id:item.id,p_document:document,p_expected_owner:user.id});
     check(error);return refresh();
   }
@@ -142,14 +153,15 @@ const account = (() => {
     const user=requiredUser();
     const {data,error}=await requiredClient().from("flights").select("id,document,created_at").eq("owner_id",user.id).order("created_at",{ascending:false}).limit(100);
     check(error);
-    return (data||[]).filter(row=>row.document?.schema==="soartrace/1" && Array.isArray(row.document.fixes)).map(row=>({id:row.id,name:row.document.name,createdAt:row.document.createdAt,state:"ready",demo:false,saved:true,ownerId:user.id,cloudSaved:true,source:row.document.source,fixes:row.document.fixes}));
+    return (data||[]).filter(row=>row.document?.schema==="soartrace/1" && Array.isArray(row.document.fixes)).map(row=>({id:row.id,name:row.document.name,createdAt:row.document.createdAt,state:"ready",demo:false,saved:true,ownerId:user.id,cloudSaved:true,source:row.document.source,launchType:row.document.launchType,calibration:row.document.calibration,manualEvents:row.document.manualEvents||[],fixes:row.document.fixes}));
   }
   async function deleteFlight(id){const user=requiredUser();const {error}=await requiredClient().from("flights").delete().eq("id",id).eq("owner_id",user.id);check(error);await refresh();}
+  async function saveReview(id,events){requiredUser();const {error}=await requiredClient().rpc("update_flight_review",{p_flight:id,p_events:events});check(error);}
   async function requestPremium(){const user=requiredUser();const {error}=await requiredClient().from("access_requests").insert({owner_id:user.id});check(error);await refresh();}
   async function adminDirectory(){
     if(!state.isAdmin)throw new Error("Only an account approver can view members.");
     const [profiles,requests,entitlements]=await Promise.all([
-      client.from("member_profiles").select("owner_id,email,full_name,country,phone,created_at").order("created_at",{ascending:false}).limit(200),
+      client.from("member_profiles").select("owner_id,email,full_name,first_name,middle_name,last_name,country,phone,created_at").order("created_at",{ascending:false}).limit(200),
       client.from("access_requests").select("owner_id,status,requested_at").limit(200),
       client.from("entitlements").select("owner_id,pro_until").limit(200)
     ]);
@@ -165,5 +177,28 @@ const account = (() => {
     const {error:requestError}=await client.from("access_requests").update({status,decided_at:new Date().toISOString(),decided_by:state.user.id}).eq("owner_id",ownerId);
     check(requestError);await refresh();
   }
-  return {state,init,refresh,checkGoogleAvailability,signInWithGoogle,register,signIn,sendLink,setPassword,saveProfile,signOut,deleteAccount,saveFlight,cloudFlights,deleteFlight,requestPremium,adminDirectory,setPremium};
+  async function groups(){const {data,error}=await requiredClient().rpc("flight_group_dashboard");check(error);return data||[];}
+  async function createGroup(name){requiredUser();const {error}=await requiredClient().rpc("create_flight_group",{p_name:name.trim()});check(error);}
+  async function joinGroup(code){requiredUser();const {data,error}=await requiredClient().rpc("request_flight_group",{p_code:code.trim()});check(error);return data;}
+  async function groupMembers(groupId){const {data,error}=await requiredClient().rpc("flight_group_members",{p_group:groupId});check(error);return data||[];}
+  async function decideGroupMember(groupId,memberId,approve){const {error}=await requiredClient().rpc("decide_flight_group_member",{p_group:groupId,p_member:memberId,p_approve:approve});check(error);}
+  async function submitGroupFlight(groupId,flightId){const {error}=await requiredClient().rpc("submit_flight_group_log",{p_group:groupId,p_flight:flightId});check(error);}
+  async function groupLogs(groupId){const {data,error}=await requiredClient().rpc("flight_group_logs",{p_group:groupId});check(error);return data||[];}
+  async function adminExport(){
+    if(!state.isAdmin)throw new Error("Only the app owner can export all records.");
+    async function pages(table,columns){
+      const all=[];for(let offset=0;;offset+=250){const {data,error}=await client.from(table).select(columns).range(offset,offset+249);check(error);all.push(...(data||[]));if((data||[]).length<250)break;}return all;
+    }
+    const [members,flights,groups]=await Promise.all([
+      pages("member_profiles","owner_id,email,first_name,middle_name,last_name,full_name,country,phone,created_at"),
+      pages("flights","id,owner_id,document,created_at"),
+      requiredClient().rpc("flight_group_dashboard").then(({data,error})=>{check(error);return data||[];})
+    ]);
+    const groupRecords=await Promise.all(groups.map(async group=>({
+      ...group,members:await groupMembers(group.id),
+      flight_refs:(await groupLogs(group.id)).map(row=>({flight_id:row.flight_id,owner_id:row.owner_id,submitted_at:row.submitted_at}))
+    })));
+    return {schema:"soartrace-owner-export/1",exportedAt:new Date().toISOString(),members,flights,groups:groupRecords};
+  }
+  return {state,init,refresh,checkGoogleAvailability,signInWithGoogle,register,signIn,sendLink,setPassword,saveProfile,signOut,deleteAccount,saveFlight,cloudFlights,deleteFlight,saveReview,requestPremium,adminDirectory,setPremium,groups,createGroup,joinGroup,groupMembers,decideGroupMember,submitGroupFlight,groupLogs,adminExport};
 })();

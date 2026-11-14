@@ -14,3 +14,8 @@
 #google-sign-in-container:empty{display:none}
 .legacy-sign-in{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
 .legacy-sign-in summary{color:var(--mint);cursor:pointer;font-weight:700}
+#admin-view-flights{width:100%;min-height:48px;margin-top:18px}
+#refresh-web-app{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;margin:10px 0}
+
+#groups-screen .card input,#phase-card select{width:100%;height:48px;border:1px solid var(--line);border-radius:11px;background:#09232e;color:var(--text);padding:0 13px}
+#group-list .card{overflow-wrap:anywhere}.group-meta,.phase-meta{color:var(--muted);font-size:12px;line-height:1.5}.group-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.group-actions button,#phase-card button,#groups-open,#groups-back{min-height:42px;padding:8px 12px;border-radius:10px;border:1px solid var(--line)}.group-entry,.phase-entry{border-top:1px solid var(--line);padding:10px 0}.group-entry strong,.phase-entry strong{display:block}#phase-card label{display:block;color:var(--muted);font-size:12px;margin:16px 0 7px}#phase-card #add-phase{display:block;margin-top:10px}#admin-export{width:100%;min-height:48px;margin-top:18px}

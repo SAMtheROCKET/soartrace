@@ -112,8 +112,24 @@ function selectTab(tab){
   for(const button of document.querySelectorAll(".tabbar button"))button.classList.toggle("active",button.dataset.tab===tab);
   window.scrollTo({top:0,behavior:"instant"});
   if(tab==="flight"&&map)requestAnimationFrame(()=>map.resize());
+  if(tab==="groups")void renderGroups().catch(error=>$("group-status").textContent=error.message);
 }
 function selectFlight(item){if(flight.state==="recording"){notify("Stop recording before opening another flight.");return;}stopReplay();flight=item;replayMs=0;renderFlight();selectTab("flight");}
+function renderPhases(){
+  const visible=!flight.demo&&flight.fixes.length>=2;
+  $("phase-card").classList.toggle("hidden",!visible);if(!visible)return;
+  const calibrated=flight.calibration?.confirmed&&Number.isFinite(flight.calibration.fieldElevationM);
+  $("phase-note").textContent=calibrated?`Launch: ${String(flight.launchType||"unknown").replace(/_/g," ")} · Field reference: ${flight.calibration.fieldElevationM} m MSL. GPS phase labels are estimates for review, not confirmed flight events.`:"No field calibration in this track. Altitude-based phase estimates are unavailable; add pilot-reviewed points below.";
+  const list=$("phase-list");list.replaceChildren();
+  for(const event of phaseAnalysis.analyze(flight.fixes,flight.calibration,flight.manualEvents||[])){
+    const row=document.createElement("button");row.className="phase-entry";
+    const label=document.createElement("strong");label.textContent=event.label;row.append(label);
+    const meta=document.createElement("small");meta.className="phase-meta";meta.textContent=`${new Date(event.t).toLocaleTimeString()} · ${event.confidence}`;row.append(meta);
+    row.addEventListener("click",()=>{replayMs=Math.max(0,event.t-flight.fixes[0].t);updateReplay();});list.append(row);
+  }
+  $("manual-phase").disabled=flight.ownerId&&flight.ownerId!==account.state.user?.id;
+  $("add-phase").disabled=flight.ownerId&&flight.ownerId!==account.state.user?.id;
+}
 function renderFlight(){
   const isDemo=flight.demo,fixes=flight.fixes,total=stats(fixes);
   $("flight-eyebrow").textContent=isDemo?"EXPLORE A SAMPLE":flight.state==="recording"?"RECORDING NOW":"YOUR FLIGHT";
@@ -131,7 +147,7 @@ function renderFlight(){
   $("record-pause").textContent=flight.state==="paused"?"Resume":"Pause";
   $("record-start").textContent=flight.state==="paused"?"● New flight":"● Record a flight";
   $("record-status").textContent=flight.state==="recording"?"Recording in the foreground. Keep this web app open and the screen awake.":flight.state==="paused"?"Paused. Resume while the web app is open, or stop and review.":!isDemo&&!flight.ownerId?"Guest flight: it disappears after one complete replay. Sign in to keep it.":"";
-  updateReplay();renderMap();
+  updateReplay();renderMap();renderPhases();
 }
 function updateReplay(){
   const total=stats(flight.fixes),duration=total.seconds*1000;
@@ -142,7 +158,7 @@ function updateReplay(){
   $("stat-time").textContent=timeLabel(replayMs/1000);
   $("stat-alt").textContent=position.fix?.alt==null?"—":`${Math.round(position.fix.alt)} m`;
   $("stat-dist").textContent=`${(total.meters/1000).toFixed(1)} km`;
-  $("stat-alt-label").textContent=flight.source==="gpx"?"GPX ALTITUDE":"DEVICE ALTITUDE";
+  $("stat-alt-label").textContent=flight.calibration?.confirmed?"CALIBRATED MSL":flight.source==="gpx"?"GPX ALTITUDE":"DEVICE ALTITUDE";
   $("replay-toggle").disabled=flight.fixes.length<2;
   updateMapCursor(position.fix,position.gap);
 }
@@ -195,6 +211,14 @@ function renderMap(){
         map.addLayer({id:"route-line",type:"line",source:"route",paint:{"line-color":"#49e6be","line-width":4}});
         map.addSource("cursor",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
         map.addLayer({id:"cursor-dot",type:"circle",source:"cursor",paint:{"circle-radius":7,"circle-color":"#e8fff7","circle-stroke-color":"#083b3d","circle-stroke-width":3}});
+        if(!flight.demo){
+          const events=phaseAnalysis.analyze(flight.fixes,flight.calibration,flight.manualEvents||[]);
+          map.addSource("phase-points",{type:"geojson",data:{type:"FeatureCollection",features:events.map(event=>({type:"Feature",geometry:{type:"Point",coordinates:[event.lon,event.lat]},properties:{label:event.label,t:event.t,reviewed:event.confidence==="pilot marked"}}))}});
+          map.addLayer({id:"phase-dots",type:"circle",source:"phase-points",paint:{"circle-radius":6,"circle-color":["case",["get","reviewed"],"#f1bb76","#9ae9cb"],"circle-stroke-color":"#082a31","circle-stroke-width":2}});
+          map.on("click","phase-dots",event=>{const point=event.features?.[0]?.properties;if(!point)return;replayMs=Number(point.t)-flight.fixes[0].t;updateReplay();notify(point.label);});
+          map.on("mouseenter","phase-dots",()=>map.getCanvas().style.cursor="pointer");
+          map.on("mouseleave","phase-dots",()=>map.getCanvas().style.cursor="");
+        }
         if(route.bounds&&Math.abs(route.bounds[1][0]-route.bounds[0][0])+Math.abs(route.bounds[1][1]-route.bounds[0][1])>.0001)map.fitBounds(route.bounds,{padding:40,duration:0,maxZoom:nasa?10:15,pitch:terrain?60:0,bearing:terrain?-28:0});
         $("map-overlay").classList.remove("show");updateReplay();
       }catch(error){showMapMessage(`Map layers could not load: ${error.message}`);}
@@ -272,7 +296,10 @@ function beginWatch(){
     if(flight.state!=="recording")return;
     const c=position.coords,previous=flight.fixes.at(-1),t=Math.round(position.timestamp);
     if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180||previous&&t<=previous.t)return;
-    const fix={t,lat:c.latitude,lon:c.longitude,alt:Number.isFinite(c.altitude)?c.altitude:null,accuracy:Number.isFinite(c.accuracy)?c.accuracy:null,altitudeAccuracy:Number.isFinite(c.altitudeAccuracy)?c.altitudeAccuracy:null,groundSpeed:Number.isFinite(c.speed)?c.speed:null,segmentStart:!previous||t-previous.t>MAX_GAP_MS};
+    const rawAlt=Number.isFinite(c.altitude)?c.altitude:null;
+    const offset=flight.calibration?.offsetM;
+    const alt=rawAlt===null?null:Number.isFinite(offset)?rawAlt+offset:flight.calibration?.confirmed?null:rawAlt;
+    const fix={t,lat:c.latitude,lon:c.longitude,rawAlt,alt,accuracy:Number.isFinite(c.accuracy)?c.accuracy:null,altitudeAccuracy:Number.isFinite(c.altitudeAccuracy)?c.altitudeAccuracy:null,groundSpeed:Number.isFinite(c.speed)?c.speed:null,segmentStart:!previous||t-previous.t>MAX_GAP_MS};
     flight.fixes.push(fix);
     replayMs=stats(flight.fixes).seconds*1000;
     void putFlight(flight).catch(()=>notify("Could not store the latest GPS points."));
@@ -280,11 +307,52 @@ function beginWatch(){
     updateReplay();renderMap();
   },(error)=>{pauseWebRecording(error.code===1?"Location permission was denied. Allow location in Safari settings to record.":`Location paused: ${error.message}`);},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
 }
+function preflightSetup(){
+  return new Promise(resolve=>{
+    const backdrop=document.createElement("div");backdrop.className="dialog-backdrop";
+    const panel=document.createElement("div");panel.className="dialog preflight-dialog";
+    panel.innerHTML='<h2>Preflight ground check</h2><p>Choose the launch method and enter the known airfield elevation above mean sea level. Stay stationary on the ground while GPS is checked.</p><label>Launch method<select id="preflight-launch"><option value="winch">Winch</option><option value="aerotow">Aerotow</option><option value="self_launch">Self-launch</option><option value="car_tow">Car tow</option><option value="bungee">Bungee</option><option value="other">Other / unknown</option></select></label><label>Field elevation above MSL<input id="preflight-elevation" type="number" step="1" required /></label><label>Unit<select id="preflight-unit"><option value="m">metres</option><option value="ft">feet</option></select></label><button id="preflight-check" class="secondary">Check phone GPS</button><p id="preflight-status" role="status"></p><label class="check-line"><input id="preflight-confirm-ground" type="checkbox" /> Yes, the glider is stationary on the ground at this field elevation.</label><button id="preflight-confirm" class="primary" disabled>Confirm ground reference and record</button><button id="preflight-cancel" class="text-button">Cancel</button>';
+    backdrop.append(panel);document.body.append(backdrop);
+    let position=null,checkedElevationM=null;
+    const close=value=>{backdrop.remove();resolve(value);};
+    panel.querySelector("#preflight-cancel").addEventListener("click",()=>close(null));
+    panel.querySelector("#preflight-check").addEventListener("click",()=>{
+      const enteredElevation=Number(panel.querySelector("#preflight-elevation").value);
+      const fieldElevationM=panel.querySelector("#preflight-unit").value==="ft"?enteredElevation*0.3048:enteredElevation;
+      if(!panel.querySelector("#preflight-elevation").value||!Number.isFinite(fieldElevationM)||fieldElevationM< -500||fieldElevationM>9000){panel.querySelector("#preflight-status").textContent="Enter a valid known field elevation above MSL.";return;}
+      if(!navigator.geolocation){panel.querySelector("#preflight-status").textContent="This browser has no GPS location access.";return;}
+      panel.querySelector("#preflight-status").textContent="Checking location…";
+      navigator.geolocation.getCurrentPosition(result=>{
+        position=result;checkedElevationM=fieldElevationM;
+        const c=result.coords,alt=Number.isFinite(c.altitude)?`${Math.round(c.altitude)} m above WGS84 ellipsoid`:`unavailable`;
+        const vertical=Number.isFinite(c.altitudeAccuracy)?`; vertical accuracy about ${Math.round(c.altitudeAccuracy)} m`:"";
+        panel.querySelector("#preflight-status").textContent=`GPS fix: horizontal accuracy about ${Math.round(c.accuracy)} m${vertical}; device altitude ${alt}. The known field elevation will set the MSL reference. Review this before confirming.`;
+        panel.querySelector("#preflight-elevation").disabled=true;
+        panel.querySelector("#preflight-unit").disabled=true;
+        panel.querySelector("#preflight-launch").disabled=true;
+        panel.querySelector("#preflight-confirm").disabled=false;
+      },error=>panel.querySelector("#preflight-status").textContent=`GPS check failed: ${error.message}`,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+    });
+    panel.querySelector("#preflight-confirm").addEventListener("click",()=>{
+      if(!position)return;
+      if(!panel.querySelector("#preflight-confirm-ground").checked){panel.querySelector("#preflight-status").textContent="Confirm the glider is stationary on the ground first.";return;}
+      close({position,launchType:panel.querySelector("#preflight-launch").value,fieldElevationM:checkedElevationM});
+    });
+  });
+}
 async function startRecording(){
   stopReplay();
+  const setup=await preflightSetup();if(!setup)return;
   if(!flight.demo&&!flight.saved&&flight.fixes.length&&!confirm("Replace the current unsaved draft? Download it first if you want to keep it."))return;
   if(!flight.demo&&!flight.saved)await removeFlight(flight.id);
   flight={id:crypto.randomUUID(),name:`Flight · ${new Date().toLocaleDateString()}`,createdAt:Date.now(),state:"recording",demo:false,saved:false,ownerId:account.state.user?.id||null,cloudSaved:false,fixes:[]};
+  const c=setup.position.coords;
+  const rawGroundAltitude=Number.isFinite(c.altitude)?c.altitude:null;
+  const offsetM=rawGroundAltitude===null?null:setup.fieldElevationM-rawGroundAltitude;
+  flight.launchType=setup.launchType;
+  flight.calibration={confirmed:true,launchType:setup.launchType,fieldElevationM:setup.fieldElevationM,rawGroundAltitude,offsetM,checkedAt:setup.position.timestamp,horizontalAccuracyM:c.accuracy,verticalAccuracyM:c.altitudeAccuracy};
+  flight.manualEvents=[];
+  flight.fixes.push({t:Math.round(setup.position.timestamp),lat:c.latitude,lon:c.longitude,rawAlt:rawGroundAltitude,alt:setup.fieldElevationM,accuracy:c.accuracy,altitudeAccuracy:c.altitudeAccuracy,groundSpeed:0,segmentStart:true});
   replayMs=0;await putFlight(flight);renderFlight();beginWatch();
 }
 function pauseOrResume(){
@@ -312,14 +380,14 @@ function gpxFor(item){
   let segments="",open=false;
   item.fixes.forEach((p,i)=>{if(i===0||p.segmentStart||p.t-item.fixes[i-1].t>MAX_GAP_MS){if(open)segments+="</trkseg>";segments+="<trkseg>";open=true;}segments+=`<trkpt lat="${p.lat}" lon="${p.lon}">${p.alt===null?"":`<ele>${p.alt}</ele>`}<time>${new Date(p.t).toISOString()}</time></trkpt>`;});
   if(open)segments+="</trkseg>";
-  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Soartrace Web Preview" xmlns="http://www.topografix.com/GPX/1/1"><metadata><desc>${item.source==="gpx"?"Imported GPX altitude":"Device altitude"}; not terrain clearance. ${item.demo?"SIMULATED FLIGHT.":""}</desc></metadata><trk><name>${xmlEscape(item.name)}</name>${segments}</trk></gpx>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Soartrace Web Preview" xmlns="http://www.topografix.com/GPX/1/1"><metadata><desc>${item.calibration?.confirmed?"Estimated MSL altitude calibrated to pilot-entered field elevation":item.source==="gpx"?"Imported GPX altitude":"Device altitude"}; not terrain clearance. ${item.demo?"SIMULATED FLIGHT.":""}</desc></metadata><trk><name>${xmlEscape(item.name)}</name>${segments}</trk></gpx>`;
 }
-function csvFor(item){return ["time_utc,latitude,longitude,device_altitude_m,horizontal_accuracy_m,vertical_accuracy_m,ground_speed_m_s,segment_start",...item.fixes.map(p=>[new Date(p.t).toISOString(),p.lat,p.lon,p.alt??"",p.accuracy??"",p.altitudeAccuracy??"",p.groundSpeed??"",p.segmentStart?1:0].join(","))].join("\n");}
+function csvFor(item){return ["time_utc,latitude,longitude,altitude_m,raw_device_altitude_m,field_elevation_msl_m,horizontal_accuracy_m,vertical_accuracy_m,ground_speed_m_s,segment_start",...item.fixes.map(p=>[new Date(p.t).toISOString(),p.lat,p.lon,p.alt??"",p.rawAlt??"",item.calibration?.fieldElevationM??"",p.accuracy??"",p.altitudeAccuracy??"",p.groundSpeed??"",p.segmentStart?1:0].join(","))].join("\n");}
 function exportFlight(item,format){
   const name=safeName(item.name);
   if(format==="gpx")downloadFile(`${name}.gpx`,"application/gpx+xml",gpxFor(item));
   if(format==="csv")downloadFile(`${name}.csv`,"text/csv",csvFor(item));
-  if(format==="json")downloadFile(`${name}.json`,"application/json",JSON.stringify({schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:item.demo,altitudeReference:item.source==="gpx"?"imported-gpx":"device-reported",fixes:item.fixes},null,2));
+  if(format==="json")downloadFile(`${name}.json`,"application/json",JSON.stringify({schema:"soartrace/1",id:item.id,name:item.name,createdAt:item.createdAt,demo:item.demo,launchType:item.launchType||null,calibration:item.calibration||null,altitudeReference:item.calibration?.confirmed?"pilot-field-msl-calibrated":item.source==="gpx"?"imported-gpx":"device-reported",manualEvents:item.manualEvents||[],phaseEvents:phaseAnalysis.analyze(item.fixes,item.calibration,item.manualEvents||[]),fixes:item.fixes},null,2));
   notify("Download started. Check Files or Safari Downloads on your iPhone.");
 }
 function chooseExport(item){
@@ -342,16 +410,43 @@ function renderLibrary(){
     const replay=document.createElement("button");replay.className="secondary";replay.textContent="Replay";replay.addEventListener("click",()=>selectFlight(item));row.append(replay);
     if(!item.ownerId&&account.state.user){const keep=document.createElement("button");keep.className="secondary";keep.textContent="Keep in my account";keep.addEventListener("click",()=>void keepGuestFlight(item).catch(error=>notify(error.message)));row.append(keep);}
     const download=document.createElement("button");download.className="secondary";download.textContent="Download";download.addEventListener("click",()=>chooseExport(item));row.append(download);card.append(row);
+    if(item.ownerId===account.state.user?.id&&item.cloudSaved){const share=document.createElement("button");share.className="secondary";share.textContent="Share to a group";share.addEventListener("click",()=>void shareFlightToGroup(item).catch(error=>notify(error.message)));card.append(share);}
     const remove=document.createElement("button");remove.className="delete-button";remove.textContent=item.cloudSaved?"Delete flight from account and iPhone":"Delete from this iPhone";remove.addEventListener("click",async()=>{if(!confirm("Delete this flight? Download a backup first if you need it."))return;try{if(item.cloudSaved)await account.deleteFlight(item.id);await removeFlight(item.id);if(flight.id===item.id){flight=demo;replayMs=0;}await loadLibrary();notify("Flight deleted.");}catch(error){notify(`Could not delete: ${error.message}`);}});card.append(remove);
     list.append(card);
   }
 }
 
+function importedCalibration(item){
+  return new Promise(resolve=>{
+    const backdrop=document.createElement("div");backdrop.className="dialog-backdrop";
+    const panel=document.createElement("div");panel.className="dialog preflight-dialog";
+    const raw=item.fixes[0]?.alt;
+    panel.innerHTML='<h2>Review imported ground point</h2><p>If the first GPX point was recorded stationary on the airfield, enter its known elevation to estimate MSL altitude and flight phases. Skip if the track begins in the air.</p><label>Launch method<select id="import-launch"><option value="winch">Winch</option><option value="aerotow">Aerotow</option><option value="self_launch">Self-launch</option><option value="car_tow">Car tow</option><option value="bungee">Bungee</option><option value="other">Other / unknown</option></select></label><label>Field elevation above MSL<input id="import-elevation" type="number" step="1" /></label><label>Unit<select id="import-unit"><option value="m">metres</option><option value="ft">feet</option></select></label><label class="check-line"><input id="import-confirm" type="checkbox" /> Yes, the first GPX point is stationary on the ground.</label><p id="import-status" role="status"></p><button id="import-calibrate" class="primary">Apply ground reference</button><button id="import-skip" class="text-button">Import without calibration</button>';
+    backdrop.append(panel);document.body.append(backdrop);
+    const close=value=>{backdrop.remove();resolve(value);};
+    if(!Number.isFinite(raw))panel.querySelector("#import-status").textContent="The first GPX point has no altitude; phase estimates will be limited.";
+    panel.querySelector("#import-skip").addEventListener("click",()=>close(null));
+    panel.querySelector("#import-calibrate").addEventListener("click",()=>{
+      const entered=Number(panel.querySelector("#import-elevation").value),fieldElevationM=panel.querySelector("#import-unit").value==="ft"?entered*0.3048:entered;
+      if(!Number.isFinite(raw)){panel.querySelector("#import-status").textContent="This GPX track has no altitude at its first point. Choose import without calibration.";return;}
+      if(!panel.querySelector("#import-confirm").checked){panel.querySelector("#import-status").textContent="Confirm the first point was on the ground.";return;}
+      if(!panel.querySelector("#import-elevation").value||!Number.isFinite(fieldElevationM)||fieldElevationM< -500||fieldElevationM>9000){panel.querySelector("#import-status").textContent="Enter a valid known field elevation.";return;}
+      close({launchType:panel.querySelector("#import-launch").value,fieldElevationM,rawGroundAltitude:raw});
+    });
+  });
+}
 async function importGpx(file){
   if(!file)return;
   if(flight.state==="recording")throw new Error("Stop the current recording before importing a flight.");
   if(file.size>25*1024*1024)throw new Error("Choose a GPX file smaller than 25 MB.");
   const imported=parseGpxFlight(await file.text(),file.name);
+  const setup=await importedCalibration(imported);
+  if(setup){
+    const offsetM=setup.fieldElevationM-setup.rawGroundAltitude;
+    imported.launchType=setup.launchType;
+    imported.calibration={confirmed:true,source:"gpx-first-point",launchType:setup.launchType,fieldElevationM:setup.fieldElevationM,rawGroundAltitude:setup.rawGroundAltitude,offsetM,checkedAt:imported.fixes[0].t};
+    imported.fixes=imported.fixes.map(fix=>({...fix,rawAlt:fix.alt,alt:fix.alt===null?null:fix.alt+offsetM}));
+  }
   imported.ownerId=account.state.user?.id||null;imported.cloudSaved=false;
   await putFlight(imported);
   await loadLibrary();
@@ -410,11 +505,14 @@ function renderAccount(){
   $("google-sign-in").classList.toggle("hidden",account.state.googleButtonReady);
   $("registration-availability").textContent=!account.state.googleChecked?"Checking whether Google sign-in is ready. Guest replay is open to everyone.":account.state.googleEnabled?"Google sign-in is ready. Your Google email is verified; complete your profile after signing in.":"Google sign-in is being configured. Guest replay is open to everyone in the meantime.";
   if(!user)return;
-  $("account-greeting").textContent=profile?`Hello, ${profile.full_name}`:"Complete your profile";
+  $("account-greeting").textContent=profile?`Hello, ${profile.first_name||profile.full_name.split(/\s+/)[0]}`:"Complete your profile";
   const premium=status?.pro_until&&Date.parse(status.pro_until)>Date.now();
   $("account-plan").textContent=!profile?"Finish your registration below to activate cloud flight history.":premium?`Premium access until ${new Date(status.pro_until).toLocaleDateString()}. ${status.count} of ${status.pro_limit} cloud flights used.`:`Free account: ${status?.count??0} of ${status?.free_limit??3} cloud flights used.`;
   $("account-profile-note").textContent=profile?`Registered as ${profile.email}. Your flight history belongs to this account.`:"Save your name and country to activate cloud flight history.";
-  $("profile-name").value=profile?.full_name||user.user_metadata?.full_name?.slice(0,80)||user.user_metadata?.name?.slice(0,80)||"";
+  const googleName=(user.user_metadata?.full_name||user.user_metadata?.name||"").trim().split(/\s+/);
+  $("profile-first-name").value=profile?.first_name||user.user_metadata?.given_name||googleName[0]||"";
+  $("profile-middle-name").value=profile?.middle_name||"";
+  $("profile-last-name").value=profile?.last_name||user.user_metadata?.family_name||googleName.slice(1).join(" ")||"";
   $("profile-country").value=profile?.country||"";
   $("profile-phone").value=profile?.phone||"";
   $("premium-area").classList.toggle("hidden",!!premium||isAdmin);
@@ -437,12 +535,101 @@ async function renderAdmin(){
   }
 }
 
+async function renderAdminFlights(){
+  const list=$("admin-flight-list");list.textContent="Loading cloud flight logs…";
+  const data=await account.adminExport();list.replaceChildren();
+  const people=new Map(data.members.map(member=>[member.owner_id,member]));
+  if(!data.flights.length){list.textContent="No cloud flight logs yet.";return;}
+  for(const row of data.flights){
+    const item={...row.document,id:row.id,state:"ready",demo:false,saved:true,ownerId:row.owner_id,cloudSaved:true};
+    const entry=document.createElement("div");entry.className="group-entry";
+    const title=document.createElement("strong");title.textContent=item.name;entry.append(title);
+    const pilot=people.get(row.owner_id);
+    const meta=document.createElement("small");meta.className="group-meta";meta.textContent=`${pilot?.full_name||"Unknown member"} · ${new Date(row.created_at).toLocaleString()} · ${item.fixes.length} fixes`;entry.append(meta);
+    const actions=document.createElement("div");actions.className="group-actions";
+    actions.append(groupButton("Replay",()=>selectFlight(item)),groupButton("Download",()=>chooseExport(item)));
+    entry.append(actions);list.append(entry);
+  }
+}
+function groupButton(label,action){
+  const button=document.createElement("button");button.className="secondary";button.textContent=label;
+  button.addEventListener("click",()=>void Promise.resolve().then(action).catch(error=>notify(error.message)));
+  return button;
+}
+async function renderGroups(){
+  const signed=!!account.state.user&&!!account.state.profile;
+  $("groups-guest").classList.toggle("hidden",signed);
+  $("groups-signed").classList.toggle("hidden",!signed);
+  const list=$("group-list");list.replaceChildren();if(!signed)return;
+  const groups=await account.groups();
+  if(!groups.length){const p=document.createElement("p");p.textContent="No groups yet. Create one or enter an invite code.";list.append(p);}
+  for(const group of groups){
+    const card=document.createElement("div");card.className="card";
+    const title=document.createElement("h2");title.textContent=group.name;card.append(title);
+    const meta=document.createElement("p");meta.className="group-meta";meta.textContent=`${group.status||"Active"} · ${group.role||"member"} · ${group.member_count} approved members`;card.append(meta);
+    if(group.invite_code){const code=document.createElement("p");code.className="group-meta";code.textContent=`Invite code: ${group.invite_code} — share privately with members`;card.append(code);}
+    if(group.status==="active"){
+      const actions=document.createElement("div");actions.className="group-actions";
+      actions.append(groupButton("View shared logs",()=>renderGroupLogs(group.id,card)));
+      if(group.role==="manager"||group.role==="admin")actions.append(groupButton("Review members",()=>renderGroupMembers(group.id,card)));
+      card.append(actions);
+    }
+    list.append(card);
+  }
+}
+async function renderGroupMembers(groupId,card){
+  card.querySelector(".group-details")?.remove();
+  const box=document.createElement("div");box.className="group-details";
+  const members=await account.groupMembers(groupId);
+  for(const member of members){
+    const row=document.createElement("div");row.className="group-entry";
+    const name=document.createElement("strong");name.textContent=`${member.first_name} ${member.last_name}`;row.append(name);
+    const detail=document.createElement("small");detail.className="group-meta";detail.textContent=`${member.email} · ${member.status} · ${member.role}`;row.append(detail);
+    if(member.role==="member")row.append(groupButton(member.status==="active"?"Remove from group":"Approve member",async()=>{await account.decideGroupMember(groupId,member.owner_id,member.status!=="active");await renderGroupMembers(groupId,card);}));
+    box.append(row);
+  }
+  card.append(box);
+}
+async function renderGroupLogs(groupId,card){
+  card.querySelector(".group-details")?.remove();
+  const box=document.createElement("div");box.className="group-details";
+  const logs=await account.groupLogs(groupId);
+  if(!logs.length){box.textContent="No flights shared into this group yet.";card.append(box);return;}
+  for(const row of logs){
+    const item={...row.document,id:row.flight_id,state:"ready",demo:false,saved:true,ownerId:row.owner_id,cloudSaved:true};
+    const entry=document.createElement("div");entry.className="group-entry";
+    const title=document.createElement("strong");title.textContent=item.name;entry.append(title);
+    const meta=document.createElement("small");meta.className="group-meta";meta.textContent=`${row.first_name} ${row.last_name} · ${new Date(row.submitted_at).toLocaleString()} · ${item.fixes.length} fixes`;entry.append(meta);
+    const actions=document.createElement("div");actions.className="group-actions";
+    actions.append(groupButton("Replay",()=>selectFlight(item)),groupButton("Download",()=>chooseExport(item)));
+    entry.append(actions);box.append(entry);
+  }
+  card.append(box);
+}
+async function shareFlightToGroup(item){
+  if(!item.cloudSaved)throw new Error("Wait for this flight's cloud sync before sharing it.");
+  const groups=(await account.groups()).filter(group=>group.status==="active"&&group.role!=="admin");
+  if(!groups.length)throw new Error("Join or create a group first.");
+  const backdrop=document.createElement("div");backdrop.className="dialog-backdrop";
+  const panel=document.createElement("div");panel.className="dialog";
+  const heading=document.createElement("h2");heading.textContent="Share flight to a group";panel.append(heading);
+  for(const group of groups){const button=document.createElement("button");button.textContent=group.name;button.addEventListener("click",()=>void account.submitGroupFlight(group.id,item.id).then(()=>{backdrop.remove();notify(`Flight shared with ${group.name}.`);}).catch(error=>notify(error.message)));panel.append(button);}
+  const cancel=document.createElement("button");cancel.textContent="Cancel";cancel.addEventListener("click",()=>backdrop.remove());panel.append(cancel);
+  backdrop.append(panel);document.body.append(backdrop);
+}
+
 function setupEvents(){
   document.querySelectorAll(".tabbar button").forEach(button=>button.addEventListener("click",()=>selectTab(button.dataset.tab)));
   $("google-sign-in").addEventListener("click",()=>{$("account-status").textContent="Opening Google sign-in…";void account.signInWithGoogle().catch(error=>$("account-status").textContent=error.message);});
   $("account-login-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Signing in…";void account.signIn($("login-email").value,$("login-password").value).then(()=>{$("account-status").textContent="Signed in. Your history is ready.";selectTab("library");}).catch(error=>$("account-status").textContent=error.message);});
   $("account-email-link").addEventListener("click",()=>void account.sendLink($("login-email").value).then(()=>$("account-status").textContent="Check your email for the sign-in link. Open it in Safari, then set a password in Account.").catch(error=>$("account-status").textContent=error.message));
-  $("account-profile-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Saving registration…";void account.saveProfile({full_name:$("profile-name").value,country:$("profile-country").value,phone:$("profile-phone").value}).then(()=>{$("account-status").textContent=account.state.profile?"Registration complete. Cloud flight history is ready.":"Profile could not be confirmed. Please try again.";if(account.state.profile)void syncPendingFlights();}).catch(error=>$("account-status").textContent=error.message);});
+  $("account-profile-form").addEventListener("submit",event=>{event.preventDefault();$("account-status").textContent="Saving registration…";void account.saveProfile({first_name:$("profile-first-name").value,middle_name:$("profile-middle-name").value,last_name:$("profile-last-name").value,country:$("profile-country").value,phone:$("profile-phone").value}).then(()=>{$("account-status").textContent=account.state.profile?"Profile saved. Cloud flight history is ready.":"Profile could not be confirmed. Please try again.";if(account.state.profile)void syncPendingFlights();}).catch(error=>$("account-status").textContent=error.message);});
+  $("groups-open").addEventListener("click",()=>selectTab("groups"));
+  $("groups-back").addEventListener("click",()=>selectTab("account"));
+  $("group-create-form").addEventListener("submit",event=>{event.preventDefault();$("group-status").textContent="Creating group…";void account.createGroup($("group-name").value).then(()=>{$('group-name').value="";$("group-status").textContent="Group created. Share its invite code privately.";return renderGroups();}).catch(error=>$("group-status").textContent=error.message);});
+  $("group-join-form").addEventListener("submit",event=>{event.preventDefault();void account.joinGroup($("group-code").value).then(name=>{$('group-code').value="";$("group-status").textContent=`Membership requested for ${name}. A group manager must approve it.`;return renderGroups();}).catch(error=>$("group-status").textContent=error.message);});
+  $("admin-export").addEventListener("click",()=>{void account.adminExport().then(data=>{downloadFile(`soartrace-owner-export-${new Date().toISOString().slice(0,10)}.json`,"application/json",JSON.stringify(data));$("account-status").textContent="Owner export downloaded. Keep this file private.";}).catch(error=>$("account-status").textContent=error.message);});
+  $("admin-view-flights").addEventListener("click",()=>void renderAdminFlights().catch(error=>$("account-status").textContent=error.message));
   $("account-password-form").addEventListener("submit",event=>{event.preventDefault();void account.setPassword($("profile-password").value).then(()=>{$("profile-password").value="";$("account-status").textContent="Password saved. You can sign in from the Home Screen app.";}).catch(error=>$("account-status").textContent=error.message);});
   $("account-refresh").addEventListener("click",()=>void account.refresh().then(pullCloudFlights).then(syncPendingFlights).then(()=>notify("Flight history refreshed.")).catch(error=>notify(error.message)));
   $("account-sign-out").addEventListener("click",()=>void account.signOut().then(()=>notify("Signed out. Account flights are hidden on this device.")).catch(error=>notify(error.message)));
@@ -452,6 +639,16 @@ function setupEvents(){
   document.querySelectorAll(".view-button").forEach(button=>button.addEventListener("click",()=>{view=button.dataset.view;document.querySelectorAll(".view-button").forEach(b=>b.classList.toggle("active",b===button));renderMap();}));
   $("replay-toggle").addEventListener("click",toggleReplay);
   $("replay-speed").addEventListener("click",()=>{replaySpeed=replaySpeed===1?8:replaySpeed===8?32:1;$("replay-speed").textContent=`${replaySpeed}×`;});
+  $("add-phase").addEventListener("click",()=>void (async()=>{
+    if(flight.demo||flight.fixes.length<2)return;
+    if(flight.ownerId&&flight.ownerId!==account.state.user?.id)throw new Error("Only the pilot can add reviewed points.");
+    const type=$("manual-phase").value;
+    const labels={tow_release:"Tow or cable release",thermal:"Thermalling",ridge:"Ridge lift",wave:"Wave lift",cruise:"Cruise",outlanding:"Outlanding",other:"Other point"};
+    const mark={type,label:labels[type],t:flight.fixes[0].t+replayMs};
+    const old=flight.manualEvents||[];flight.manualEvents=[...old,mark];
+    try{if(flight.cloudSaved)await account.saveReview(flight.id,flight.manualEvents);await putFlight(flight);renderPhases();const source=map?.getSource("phase-points");if(source)source.setData({type:"FeatureCollection",features:phaseAnalysis.analyze(flight.fixes,flight.calibration,flight.manualEvents).map(event=>({type:"Feature",geometry:{type:"Point",coordinates:[event.lon,event.lat]},properties:{label:event.label,t:event.t,reviewed:event.confidence==="pilot marked"}}))});notify("Pilot-reviewed point saved.");}
+    catch(error){flight.manualEvents=old;notify(error.message);}
+  })().catch(error=>notify(error.message)));
   $("replay-position").addEventListener("input",event=>{stopReplay();replayMs=Number(event.target.value)*1000;updateReplay();});
   $("record-start").addEventListener("click",()=>void startRecording().catch(error=>notify(`Could not start recording: ${error.message}`)));
   $("record-pause").addEventListener("click",pauseOrResume);
@@ -461,6 +658,7 @@ function setupEvents(){
   $("gpx-import-button").addEventListener("click",()=>$("gpx-file").click());
   $("gpx-file").addEventListener("change",event=>{const file=event.target.files?.[0];event.target.value="";void importGpx(file).catch(error=>{$("gpx-import-status").textContent=error.message;notify(error.message);});});
   $("google-key-save").addEventListener("click",()=>{const key=$("google-key").value.trim();if(key.length<20){notify("Paste a valid demo key first.");return;}localStorage.setItem(GOOGLE_KEY_NAME,key);$("google-key").value="";notify("Key saved on this iPhone. Choose Satellite or Google 3D.");if(view==="satellite"||view==="google3d")renderMap();});
+  $("refresh-web-app").addEventListener("click",()=>{if(flight.state==="recording"){notify("Stop recording before reloading the app.");return;}if(!navigator.onLine){notify("Connect to the internet to check for an update.");return;}void Promise.resolve(navigator.serviceWorker?.getRegistration?.()).then(registration=>registration?.update()).finally(()=>window.location.reload());});
   $("google-key-clear").addEventListener("click",()=>{localStorage.removeItem(GOOGLE_KEY_NAME);$("google-key").value="";notify("Google key removed from this iPhone.");if(view==="satellite"||view==="google3d")renderMap();});
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&flight.state==="recording")pauseWebRecording("The web recorder paused when the app left the screen. Resume while it stays open.");});
   let drag=null;const svg=$("track3d");
